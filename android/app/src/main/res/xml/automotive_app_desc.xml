@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<automotiveApp xmlns:android="http://schemas.android.com/apk/res/android">
+    <!-- MediaBrowserService support (Radio, Favorites, Recents, Podcasts) -->
+    <uses name="media" />
+    <!-- Car App Library Template support (EV Charging POI / PlaceListMapTemplate) -->
+    <uses name="template" />
+</automotiveApp>
