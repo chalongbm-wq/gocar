@@ -318,6 +318,7 @@ class _HomeScreenState extends State<HomeScreen> {
             ParkedMediaScreen(
               drivingStateService: widget.drivingStateService,
               audioHandler: widget.audioHandler,
+              isActive: _navIndex == 2,
               isFullscreen: _isFullscreen,
               onToggleFullscreen: () =>
                   setState(() => _isFullscreen = !_isFullscreen),

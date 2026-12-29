@@ -9,6 +9,7 @@ import 'package:gocar/services/radio_repository.dart';
 import 'package:gocar/services/route_service.dart';
 import 'package:gocar/services/user_media_store.dart';
 import 'package:gocar/ui/car_browser_screen.dart';
+import 'package:gocar/ui/parked_media_screen.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 void main() {
@@ -298,6 +299,33 @@ void main() {
       expect(places.length, 1);
       expect(places.first.name, 'เมืองพัทยา');
       expect(places.first.latitude, closeTo(12.936, 0.01));
+    });
+  });
+
+  group('ParkedMediaScreen local video helpers', () {
+    test('formats durations, titles, and resolutions cleanly', () {
+      expect(
+        ParkedMediaScreen.formatDuration(const Duration(seconds: 65)),
+        '01:05',
+      );
+      expect(
+        ParkedMediaScreen.formatDuration(
+          const Duration(hours: 1, minutes: 5, seconds: 9),
+        ),
+        '1:05:09',
+      );
+      expect(
+        ParkedMediaScreen.cleanVideoTitle('IMG_1234.MOV', 0),
+        'IMG_1234',
+      );
+      expect(
+        ParkedMediaScreen.cleanVideoTitle('   ', 2),
+        'วิดีโอในเครื่อง #3',
+      );
+      expect(ParkedMediaScreen.resolutionLabel(3840, 2160), '4K');
+      expect(ParkedMediaScreen.resolutionLabel(1080, 1920), '1080p');
+      expect(ParkedMediaScreen.resolutionLabel(1280, 720), '720p');
+      expect(ParkedMediaScreen.resolutionLabel(0, 0), isNull);
     });
   });
 }

@@ -46,6 +46,10 @@
 		<string>maps</string>
 	</array>
 
+	<!-- Photo Library permission for displaying & playing local videos in the Video tab -->
+	<key>NSPhotoLibraryUsageDescription</key>
+	<string>GoCar ต้องการสิทธิ์เข้าถึงคลังวิดีโอเพื่อแสดงและเล่นวิดีโอที่อยู่ในเครื่องของคุณ</string>
+
 	<!-- Location permission for nearby EV Charging POIs & GPS parked-only safety check -->
 	<key>NSLocationWhenInUseUsageDescription</key>
 	<string>GoCar ใช้ตำแหน่งของคุณเพื่อค้นหาจุดชาร์จ EV ใกล้เคียงและตรวจสอบความปลอดภัยในโหมดจอดรถ</string>
