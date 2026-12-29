@@ -40,6 +40,7 @@ class CarPlaySceneDelegate: UIResponder, CPTemplateApplicationSceneDelegate {
         didDisconnectInterfaceController interfaceController: CPInterfaceController
     ) {
         carPlayChannel?.invokeMethod("onCarPlayConnectionChanged", arguments: false)
+        carPlayChannel?.setMethodCallHandler(nil)
         self.interfaceController = nil
     }
 

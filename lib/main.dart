@@ -48,12 +48,10 @@ Future<void> main() async {
 
   _carPlayBridge = CarPlayBridge(_audioHandler)..initialize();
 
-  // Keep Apple CarPlay tabs automatically synced whenever Favorites/Recents change.
   _userStore.onChanged = () {
     _carPlayBridge.notifyCatalogUpdated();
   };
 
-  // Load live Thai radio stations from Radio Browser API in the background.
   unawaited(
     _audioHandler.refreshLiveStations().then((_) {
       _carPlayBridge.notifyCatalogUpdated();
@@ -95,14 +93,32 @@ class GoCarApp extends StatelessWidget {
       theme: ThemeData(
         useMaterial3: true,
         brightness: Brightness.dark,
-        scaffoldBackgroundColor: const Color(0xFF0B1120),
+        scaffoldBackgroundColor: const Color(0xFF070B14),
         colorScheme: const ColorScheme.dark(
           primary: Color(0xFF38BDF8),
-          surface: Color(0xFF161E2E),
+          secondary: Color(0xFF34D399),
+          surface: Color(0xFF11192B),
+        ),
+        cardTheme: CardThemeData(
+          color: const Color(0xFF11192B),
+          elevation: 0,
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(18),
+            side: const BorderSide(color: Color(0xFF1E293B)),
+          ),
         ),
         appBarTheme: const AppBarTheme(
-          backgroundColor: Color(0xFF0F172A),
+          backgroundColor: Color(0xFF0B1120),
           elevation: 0,
+          surfaceTintColor: Colors.transparent,
+        ),
+        chipTheme: ChipThemeData(
+          backgroundColor: const Color(0xFF151F33),
+          selectedColor: const Color(0xFF0284C7),
+          side: const BorderSide(color: Color(0xFF1E293B)),
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(12),
+          ),
         ),
       ),
       home: HomeScreen(

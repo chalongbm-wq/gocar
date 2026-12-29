@@ -3,17 +3,27 @@ import 'dart:async';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'package:geolocator/geolocator.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
-/// Safety state used to gate Parked-Only features (e.g., video playback,
-/// detailed settings, long lists) in compliance with CarPlay & Android Auto rules.
+/// Whether the active user is operating the vehicle or riding as a passenger.
+enum UserCarRole {
+  /// Driver mode: video picture is shown only when speed < [speedCutoffKmh],
+  /// and automatically switches to audio-only when moving faster.
+  driver,
+
+  /// Passenger mode: explicitly confirmed passenger can keep viewing video.
+  passenger,
+}
+
+/// Vehicle motion state derived from Car Hardware or GPS speed.
 enum DrivingSafetyState {
-  /// Vehicle confirmed stationary (Gear P or GPS speed < 3 km/h).
+  /// Vehicle speed is below the configured threshold (or Gear P).
   parked,
 
-  /// Vehicle is moving (Gear D/R or GPS speed >= 3 km/h). Video MUST be locked.
+  /// Vehicle speed reached/exceeded the configured threshold (or Gear D/R).
   moving,
 
-  /// Sensor state not yet confirmed — fail-closed (treated as NOT parked).
+  /// Sensor state not yet confirmed — fail-closed for Driver mode.
   unknown,
 }
 
@@ -21,49 +31,112 @@ class DrivingTelemetry {
   const DrivingTelemetry({
     required this.state,
     required this.speedKmh,
+    required this.speedCutoffKmh,
+    required this.role,
     required this.source,
   });
 
   final DrivingSafetyState state;
   final double speedKmh;
+  final double speedCutoffKmh;
+  final UserCarRole role;
   final String source;
 
-  /// Fail-closed check: only returns true when explicitly confirmed parked.
+  /// True when the vehicle is stopped / below the configured speed cutoff.
   bool get isParked => state == DrivingSafetyState.parked;
+
+  /// Whether video frames should be displayed right now.
+  ///
+  /// - Passenger mode: always true (explicitly confirmed passenger).
+  /// - Driver mode: true only when confirmed stopped / below [speedCutoffKmh].
+  bool get shouldShowVideo =>
+      role == UserCarRole.passenger || state == DrivingSafetyState.parked;
+
+  /// True when Driver mode has cut out video picture and switched to audio-only.
+  bool get isAudioOnlyCutoff =>
+      role == UserCarRole.driver && !shouldShowVideo;
+
+  DrivingTelemetry copyWith({
+    DrivingSafetyState? state,
+    double? speedKmh,
+    double? speedCutoffKmh,
+    UserCarRole? role,
+    String? source,
+  }) {
+    return DrivingTelemetry(
+      state: state ?? this.state,
+      speedKmh: speedKmh ?? this.speedKmh,
+      speedCutoffKmh: speedCutoffKmh ?? this.speedCutoffKmh,
+      role: role ?? this.role,
+      source: source ?? this.source,
+    );
+  }
 }
 
-/// Monitors vehicle parked/moving status via:
-/// 1. Native car hardware bridge (`com.gocar.app/car_hardware`) when connected
-/// 2. GPS speed stream (`geolocator`) fallback
-/// 3. Debug-only simulator override (strictly disabled in release builds)
+/// Monitors vehicle speed, parked status, and Driver/Passenger mode via:
+/// 1. Native car hardware bridge (`com.gocar.app/car_hardware`) when available
+/// 2. GPS speed stream (`geolocator`)
+/// 3. Debug-only speed simulator (strictly disabled in release builds)
 class DrivingStateService {
   static const MethodChannel _hardwareChannel =
       MethodChannel('com.gocar.app/car_hardware');
 
-  /// Threshold in km/h above which the vehicle is considered moving.
-  static const double movingThresholdKmh = 3.0;
+  static const String _roleKey = 'gocar_user_role_v1';
+  static const String _cutoffKey = 'gocar_speed_cutoff_kmh_v1';
+
+  /// Default speed threshold (km/h) at which Driver mode cuts video to audio-only.
+  static const double defaultSpeedCutoffKmh = 10.0;
+
+  /// Presets selectable by the driver in the UI.
+  static const List<double> speedCutoffPresets = <double>[
+    3.0,
+    5.0,
+    10.0,
+    15.0,
+    20.0,
+    30.0,
+  ];
 
   final ValueNotifier<DrivingTelemetry> telemetry =
       ValueNotifier<DrivingTelemetry>(
     const DrivingTelemetry(
       state: DrivingSafetyState.unknown,
       speedKmh: 0.0,
+      speedCutoffKmh: defaultSpeedCutoffKmh,
+      role: UserCarRole.driver,
       source: 'fail_closed',
     ),
   );
 
+  SharedPreferences? _prefs;
   StreamSubscription<Position>? _gpsSub;
-  bool? _debugParkedOverride;
+  double? _debugSpeedKmh;
+  bool? _lastNativeParked;
+  double? _lastMeasuredSpeedKmh;
   bool _hasNativeHardwareSignal = false;
 
-  Future<void> initialize() async {
+  Future<void> initialize([SharedPreferences? preferences]) async {
+    _prefs = preferences ?? await SharedPreferences.getInstance();
+
+    final String savedRole = _prefs?.getString(_roleKey) ?? 'driver';
+    final UserCarRole role =
+        savedRole == 'passenger' ? UserCarRole.passenger : UserCarRole.driver;
+    final double savedCutoff =
+        _prefs?.getDouble(_cutoffKey) ?? defaultSpeedCutoffKmh;
+
+    telemetry.value = telemetry.value.copyWith(
+      role: role,
+      speedCutoffKmh: savedCutoff,
+    );
+
     _hardwareChannel.setMethodCallHandler(_handleHardwareCall);
     await _startGpsFallback();
   }
 
-  /// Pure evaluation helper (unit-testable) implementing the fail-closed rule.
+  /// Pure evaluation helper (unit-testable) implementing the speed threshold & fail-closed rule.
   static DrivingSafetyState evaluateState({
     required double? speedKmh,
+    double speedCutoffKmh = defaultSpeedCutoffKmh,
     bool? nativeIsParked,
   }) {
     if (nativeIsParked != null) {
@@ -74,30 +147,75 @@ class DrivingStateService {
     if (speedKmh == null || speedKmh.isNaN || speedKmh < 0) {
       return DrivingSafetyState.unknown;
     }
-    return speedKmh < movingThresholdKmh
+    return speedKmh < speedCutoffKmh
         ? DrivingSafetyState.parked
         : DrivingSafetyState.moving;
   }
 
-  /// Debug-only toggle so developers can test Parked (P) vs Moving (D)
-  /// lockout behavior on an emulator or desk device. Ignored in release builds.
-  void setDebugParkedOverride(bool? parked) {
+  /// Switches between [UserCarRole.driver] and [UserCarRole.passenger].
+  Future<void> setRole(UserCarRole role) async {
+    await _prefs?.setString(
+      _roleKey,
+      role == UserCarRole.passenger ? 'passenger' : 'driver',
+    );
+    telemetry.value = telemetry.value.copyWith(role: role);
+  }
+
+  /// Updates the speed threshold (km/h) where Driver mode cuts video picture to audio-only.
+  Future<void> setSpeedCutoffKmh(double cutoffKmh) async {
+    final double clamped = cutoffKmh.clamp(1.0, 60.0);
+    await _prefs?.setDouble(_cutoffKey, clamped);
+
+    final double? effectiveSpeed = _debugSpeedKmh ?? _lastMeasuredSpeedKmh;
+    final DrivingSafetyState recalculated = evaluateState(
+      speedKmh: effectiveSpeed,
+      speedCutoffKmh: clamped,
+      nativeIsParked: _debugSpeedKmh != null ? null : _lastNativeParked,
+    );
+
+    telemetry.value = telemetry.value.copyWith(
+      speedCutoffKmh: clamped,
+      state: recalculated,
+    );
+  }
+
+  /// Debug-only speed simulator (0..120 km/h) so developers can test the
+  /// seamless Video <-> Audio-Only transition on an emulator or desk device.
+  void setDebugSpeedKmh(double? speedKmh) {
     if (!kDebugMode) {
       return;
     }
-    _debugParkedOverride = parked;
-    if (parked != null) {
-      telemetry.value = DrivingTelemetry(
-        state: parked ? DrivingSafetyState.parked : DrivingSafetyState.moving,
-        speedKmh: parked ? 0.0 : 45.0,
-        source: 'debug_simulator',
+    _debugSpeedKmh = speedKmh;
+    if (speedKmh == null) {
+      telemetry.value = telemetry.value.copyWith(
+        state: evaluateState(
+          speedKmh: _lastMeasuredSpeedKmh,
+          speedCutoffKmh: telemetry.value.speedCutoffKmh,
+          nativeIsParked: _lastNativeParked,
+        ),
+        speedKmh: _lastMeasuredSpeedKmh ?? 0.0,
+        source: _lastMeasuredSpeedKmh == null ? 'fail_closed' : 'gps',
       );
+      return;
+    }
+
+    final double clamped = speedKmh.clamp(0.0, 180.0);
+    telemetry.value = telemetry.value.copyWith(
+      state: evaluateState(
+        speedKmh: clamped,
+        speedCutoffKmh: telemetry.value.speedCutoffKmh,
+      ),
+      speedKmh: clamped,
+      source: 'debug_simulator',
+    );
+  }
+
+  /// Convenience debug toggle (0 km/h parked vs 45 km/h moving).
+  void setDebugParkedOverride(bool? parked) {
+    if (parked == null) {
+      setDebugSpeedKmh(null);
     } else {
-      telemetry.value = const DrivingTelemetry(
-        state: DrivingSafetyState.unknown,
-        speedKmh: 0.0,
-        source: 'fail_closed',
-      );
+      setDebugSpeedKmh(parked ? 0.0 : 45.0);
     }
   }
 
@@ -109,12 +227,19 @@ class DrivingStateService {
       final double speedKmh = (map['speedKmh'] as num?)?.toDouble() ?? 0.0;
 
       _hasNativeHardwareSignal = true;
-      if (_debugParkedOverride != null) {
+      _lastNativeParked = parked;
+      _lastMeasuredSpeedKmh = speedKmh;
+
+      if (_debugSpeedKmh != null) {
         return true;
       }
 
-      telemetry.value = DrivingTelemetry(
-        state: evaluateState(speedKmh: speedKmh, nativeIsParked: parked),
+      telemetry.value = telemetry.value.copyWith(
+        state: evaluateState(
+          speedKmh: speedKmh,
+          speedCutoffKmh: telemetry.value.speedCutoffKmh,
+          nativeIsParked: parked,
+        ),
         speedKmh: speedKmh,
         source: 'car_hardware',
       );
@@ -138,16 +263,22 @@ class DrivingStateService {
       _gpsSub = Geolocator.getPositionStream(
         locationSettings: const LocationSettings(
           accuracy: LocationAccuracy.high,
-          distanceFilter: 3,
+          distanceFilter: 2,
         ),
       ).listen((Position position) {
-        if (_debugParkedOverride != null || _hasNativeHardwareSignal) {
-          return;
-        }
         final double speedKmh =
             position.speed >= 0 ? position.speed * 3.6 : -1.0;
-        telemetry.value = DrivingTelemetry(
-          state: evaluateState(speedKmh: speedKmh),
+        _lastMeasuredSpeedKmh = speedKmh >= 0 ? speedKmh : null;
+
+        if (_debugSpeedKmh != null || _hasNativeHardwareSignal) {
+          return;
+        }
+
+        telemetry.value = telemetry.value.copyWith(
+          state: evaluateState(
+            speedKmh: speedKmh,
+            speedCutoffKmh: telemetry.value.speedCutoffKmh,
+          ),
           speedKmh: speedKmh < 0 ? 0.0 : speedKmh,
           source: 'gps',
         );

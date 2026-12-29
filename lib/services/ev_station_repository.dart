@@ -4,10 +4,20 @@ import 'package:http/http.dart' as http;
 
 import '../models/ev_station.dart';
 
+/// Supported EV Charging brand filters for Thailand.
+class EvBrandOption {
+  const EvBrandOption({
+    required this.key,
+    required this.label,
+    required this.keywords,
+  });
+
+  final String key;
+  final String label;
+  final List<String> keywords;
+}
+
 /// Abstraction for EV charging station POI lookup.
-///
-/// Replace [PublicEvStationRepository] with your own charging network API
-/// (e.g., OCPI / OCPP backend) without changing UI or CarPlay/Android Auto layers.
 abstract class EvStationDataSource {
   Future<List<EvStation>> fetchNearbyStations({
     required double latitude,
@@ -19,7 +29,7 @@ abstract class EvStationDataSource {
 /// Fetches nearby EV charging stations using:
 /// 1. OpenChargeMap API (if [openChargeMapApiKey] is provided)
 /// 2. OpenStreetMap Overpass API (100% free, zero API key required)
-/// 3. Built-in Thailand EV fallback dataset if offline or rate-limited
+/// 3. Curated Thailand nationwide EV hubs merged in for rich brand coverage
 class PublicEvStationRepository implements EvStationDataSource {
   PublicEvStationRepository({
     http.Client? client,
@@ -33,16 +43,106 @@ class PublicEvStationRepository implements EvStationDataSource {
   static const double defaultBangkokLat = 13.7563;
   static const double defaultBangkokLng = 100.5018;
 
+  static const List<EvBrandOption> brandOptions = <EvBrandOption>[
+    EvBrandOption(key: 'all', label: 'ทุกแบรนด์', keywords: <String>[]),
+    EvBrandOption(
+      key: 'ptt',
+      label: 'PTT PluZ',
+      keywords: <String>['ptt', 'pluz', 'or ev'],
+    ),
+    EvBrandOption(
+      key: 'pea',
+      label: 'PEA VOLTA',
+      keywords: <String>['pea', 'volta'],
+    ),
+    EvBrandOption(
+      key: 'ea',
+      label: 'EA Anywhere',
+      keywords: <String>['ea anywhere', 'ea ', 'energy absolute'],
+    ),
+    EvBrandOption(
+      key: 'elexa',
+      label: 'EleXA',
+      keywords: <String>['elexa', 'egat'],
+    ),
+    EvBrandOption(
+      key: 'tesla',
+      label: 'Tesla',
+      keywords: <String>['tesla', 'supercharger'],
+    ),
+    EvBrandOption(
+      key: 'rever',
+      label: 'RÊVERSharger',
+      keywords: <String>['rêver', 'rever', 'byd', 'sharger'],
+    ),
+    EvBrandOption(
+      key: 'evolt',
+      label: 'EVolt',
+      keywords: <String>['evolt'],
+    ),
+    EvBrandOption(
+      key: 'altervim',
+      label: 'Altervim / MG',
+      keywords: <String>['altervim', 'mg super', 'mg ', 'lotus'],
+    ),
+  ];
+
+  /// Returns true if [station] matches the selected [brandKey].
+  static bool matchesBrand(EvStation station, String brandKey) {
+    if (brandKey == 'all' || brandKey.isEmpty) {
+      return true;
+    }
+    final EvBrandOption? option = brandOptions
+        .where((EvBrandOption b) => b.key == brandKey)
+        .firstOrNull;
+    if (option == null || option.keywords.isEmpty) {
+      return true;
+    }
+    final String haystack =
+        '${station.name} ${station.operatorName} ${station.address}'
+            .toLowerCase();
+    return option.keywords.any((String kw) => haystack.contains(kw));
+  }
+
+  /// Detects if a user search query directly names a charging brand.
+  static String? detectBrandKeyFromQuery(String query) {
+    final String lower = query.trim().toLowerCase();
+    if (lower.isEmpty) {
+      return null;
+    }
+    for (final EvBrandOption opt in brandOptions) {
+      if (opt.key == 'all') {
+        continue;
+      }
+      if (opt.label.toLowerCase().contains(lower) ||
+          opt.keywords.any((String kw) => lower.contains(kw.trim()))) {
+        return opt.key;
+      }
+    }
+    return null;
+  }
+
   static const List<EvStation> fallbackThailandStations = <EvStation>[
+    // Bangkok & Metro
     EvStation(
       id: 'ev_th_centralworld',
-      name: 'Tesla Supercharger & EV Hub — centralwOrld',
-      operatorName: 'Tesla / EA Anywhere',
+      name: 'Tesla Supercharger — centralwOrld',
+      operatorName: 'Tesla Supercharger',
       address: 'ถ.ราชดำริ ปทุมวัน กรุงเทพฯ',
       latitude: 13.7466,
       longitude: 100.5393,
       connectors: <String>['CCS2', 'Type 2'],
       maxPowerKw: 250,
+    ),
+    EvStation(
+      id: 'ev_th_reversharger_rama4',
+      name: 'RÊVERSharger — พระราม 4',
+      operatorName: 'RÊVERSharger',
+      address: 'ถ.พระราม 4 คลองเตย กรุงเทพฯ',
+      latitude: 13.7224,
+      longitude: 100.5582,
+      connectors: <String>['CCS2'],
+      maxPowerKw: 160,
     ),
     EvStation(
       id: 'ev_th_ptt_vibhavadi',
@@ -75,6 +175,26 @@ class PublicEvStationRepository implements EvStationDataSource {
       maxPowerKw: 125,
     ),
     EvStation(
+      id: 'ev_th_altervim_bangna',
+      name: 'Altervim Super Charge — โลตัส บางนา',
+      operatorName: 'Altervim Super Charge',
+      address: 'ถ.บางนา-ตราด กม.8 สมุทรปราการ',
+      latitude: 13.6531,
+      longitude: 100.6789,
+      connectors: <String>['CCS2', 'Type 2'],
+      maxPowerKw: 150,
+    ),
+    EvStation(
+      id: 'ev_th_evolt_iconsiam',
+      name: 'EVolt DC Fast — ICONSIAM',
+      operatorName: 'EVolt',
+      address: 'ถ.เจริญนคร คลองสาน กรุงเทพฯ',
+      latitude: 13.7267,
+      longitude: 100.5105,
+      connectors: <String>['CCS2', 'Type 2'],
+      maxPowerKw: 60,
+    ),
+    EvStation(
       id: 'ev_th_siam_paragon',
       name: 'EA Anywhere — Siam Paragon',
       operatorName: 'EA Anywhere',
@@ -84,37 +204,217 @@ class PublicEvStationRepository implements EvStationDataSource {
       connectors: <String>['Type 2'],
       maxPowerKw: 22,
     ),
+    EvStation(
+      id: 'ev_th_samyan_mitrtown',
+      name: 'EA Anywhere AC — สามย่านมิตรทาวน์',
+      operatorName: 'EA Anywhere',
+      address: 'ถ.พระราม 4 ปทุมวัน กรุงเทพฯ',
+      latitude: 13.7336,
+      longitude: 100.5285,
+      connectors: <String>['Type 2'],
+      maxPowerKw: 22,
+    ),
+    EvStation(
+      id: 'ev_th_rangsit_future',
+      name: 'PTT EV Station PluZ — ฟิวเจอร์พาร์ค รังสิต',
+      operatorName: 'OR EV Station PluZ',
+      address: 'ถ.พหลโยธิน รังสิต ปทุมธานี',
+      latitude: 13.9892,
+      longitude: 100.6177,
+      connectors: <String>['CCS2', 'Type 2'],
+      maxPowerKw: 120,
+    ),
+    EvStation(
+      id: 'ev_th_rangsit_pea',
+      name: 'PEA VOLTA — รังสิต-นครนายก',
+      operatorName: 'PEA VOLTA',
+      address: 'ถ.รังสิต-นครนายก ปทุมธานี',
+      latitude: 13.9945,
+      longitude: 100.6420,
+      connectors: <String>['CCS2', 'Type 2'],
+      maxPowerKw: 120,
+    ),
+    // Pattaya / Chonburi
+    EvStation(
+      id: 'ev_th_pattaya_tesla',
+      name: 'Tesla Supercharger — Central Pattaya',
+      operatorName: 'Tesla Supercharger',
+      address: 'ถ.เลียบชายหาด พัทยา ชลบุรี',
+      latitude: 12.9349,
+      longitude: 100.8832,
+      connectors: <String>['CCS2'],
+      maxPowerKw: 250,
+    ),
+    EvStation(
+      id: 'ev_th_pattaya_ptt',
+      name: 'PTT EV Station PluZ — พัทยาเหนือ',
+      operatorName: 'OR EV Station PluZ',
+      address: 'ถ.สุขุมวิท พัทยา ชลบุรี',
+      latitude: 12.9510,
+      longitude: 100.9035,
+      connectors: <String>['CCS2', 'Type 2'],
+      maxPowerKw: 120,
+    ),
+    EvStation(
+      id: 'ev_th_pattaya_pea',
+      name: 'PEA VOLTA — พัทยาใต้',
+      operatorName: 'PEA VOLTA',
+      address: 'ถ.สุขุมวิท พัทยาใต้ ชลบุรี',
+      latitude: 12.9052,
+      longitude: 100.8960,
+      connectors: <String>['CCS2', 'Type 2'],
+      maxPowerKw: 120,
+    ),
+    // Hua Hin
+    EvStation(
+      id: 'ev_th_huahin_ptt',
+      name: 'PTT EV Station PluZ — หัวหิน',
+      operatorName: 'OR EV Station PluZ',
+      address: 'ถ.เพชรเกษม หัวหิน ประจวบคีรีขันธ์',
+      latitude: 12.5712,
+      longitude: 99.9540,
+      connectors: <String>['CCS2', 'Type 2'],
+      maxPowerKw: 120,
+    ),
+    EvStation(
+      id: 'ev_th_huahin_elexa',
+      name: 'EleXA EGAT — บลูพอร์ต หัวหิน',
+      operatorName: 'EleXA by EGAT',
+      address: 'ถ.เพชรเกษม หัวหิน ประจวบคีรีขันธ์',
+      latitude: 12.5508,
+      longitude: 99.9616,
+      connectors: <String>['CCS2', 'Type 2'],
+      maxPowerKw: 125,
+    ),
+    // Chiang Mai
+    EvStation(
+      id: 'ev_th_cnx_tesla',
+      name: 'Tesla Supercharger — Central Chiangmai',
+      operatorName: 'Tesla Supercharger',
+      address: 'ถ.ซุปเปอร์ไฮเวย์ เมืองเชียงใหม่',
+      latitude: 18.8070,
+      longitude: 99.0176,
+      connectors: <String>['CCS2'],
+      maxPowerKw: 250,
+    ),
+    EvStation(
+      id: 'ev_th_cnx_pea',
+      name: 'PEA VOLTA — เชียงใหม่ นิมมาน',
+      operatorName: 'PEA VOLTA',
+      address: 'ถ.นิมมานเหมินท์ เมืองเชียงใหม่',
+      latitude: 18.7966,
+      longitude: 98.9675,
+      connectors: <String>['CCS2', 'Type 2'],
+      maxPowerKw: 120,
+    ),
+    EvStation(
+      id: 'ev_th_cnx_ptt',
+      name: 'PTT EV Station PluZ — หางดง เชียงใหม่',
+      operatorName: 'OR EV Station PluZ',
+      address: 'ถ.เชียงใหม่-หางดง เชียงใหม่',
+      latitude: 18.7540,
+      longitude: 98.9671,
+      connectors: <String>['CCS2', 'Type 2'],
+      maxPowerKw: 120,
+    ),
+    // Korat
+    EvStation(
+      id: 'ev_th_korat_ptt',
+      name: 'PTT EV Station PluZ — มิตรภาพ โคราช',
+      operatorName: 'OR EV Station PluZ',
+      address: 'ถ.มิตรภาพ เมืองนครราชสีมา',
+      latitude: 14.9809,
+      longitude: 102.0760,
+      connectors: <String>['CCS2', 'Type 2'],
+      maxPowerKw: 120,
+    ),
+    EvStation(
+      id: 'ev_th_korat_elexa',
+      name: 'EleXA EGAT — เดอะมอลล์ โคราช',
+      operatorName: 'EleXA by EGAT',
+      address: 'ถ.มิตรภาพ เมืองนครราชสีมา',
+      latitude: 14.9794,
+      longitude: 102.0758,
+      connectors: <String>['CCS2', 'Type 2'],
+      maxPowerKw: 125,
+    ),
+    // Phuket
+    EvStation(
+      id: 'ev_th_phuket_ptt',
+      name: 'PTT EV Station PluZ — เซ็นทรัล ภูเก็ต',
+      operatorName: 'OR EV Station PluZ',
+      address: 'ถ.วิชิตสงคราม เมืองภูเก็ต',
+      latitude: 7.8913,
+      longitude: 98.3687,
+      connectors: <String>['CCS2', 'Type 2'],
+      maxPowerKw: 120,
+    ),
+    EvStation(
+      id: 'ev_th_phuket_rever',
+      name: 'RÊVERSharger — ภูเก็ต บายพาส',
+      operatorName: 'RÊVERSharger',
+      address: 'ถ.เฉลิมพระเกียรติ ร.9 เมืองภูเก็ต',
+      latitude: 7.9114,
+      longitude: 98.3698,
+      connectors: <String>['CCS2'],
+      maxPowerKw: 160,
+    ),
   ];
 
   @override
   Future<List<EvStation>> fetchNearbyStations({
     required double latitude,
     required double longitude,
-    double radiusKm = 15.0,
+    double radiusKm = 25.0,
   }) async {
-    List<EvStation> stations = const <EvStation>[];
+    List<EvStation> remoteStations = const <EvStation>[];
 
     if (openChargeMapApiKey != null && openChargeMapApiKey!.isNotEmpty) {
-      stations = await _fetchFromOpenChargeMap(
+      remoteStations = await _fetchFromOpenChargeMap(
         latitude: latitude,
         longitude: longitude,
         radiusKm: radiusKm,
       );
     }
 
-    if (stations.isEmpty) {
-      stations = await _fetchFromOverpass(
+    if (remoteStations.isEmpty) {
+      remoteStations = await _fetchFromOverpass(
         latitude: latitude,
         longitude: longitude,
         radiusMeters: (radiusKm * 1000).round(),
       );
     }
 
-    if (stations.isEmpty) {
-      stations = fallbackThailandStations;
+    final List<EvStation> merged = <EvStation>[];
+    for (final EvStation hub in fallbackThailandStations) {
+      final double dist = EvStation.distanceKmBetween(
+        latitude,
+        longitude,
+        hub.latitude,
+        hub.longitude,
+      );
+      if (dist <= 60.0 || remoteStations.isEmpty) {
+        merged.add(hub);
+      }
     }
 
-    final List<EvStation> sorted = stations
+    for (final EvStation remote in remoteStations) {
+      final bool nearExisting = merged.any(
+        (EvStation existing) =>
+            EvStation.distanceKmBetween(
+              existing.latitude,
+              existing.longitude,
+              remote.latitude,
+              remote.longitude,
+            ) <
+            0.25,
+      );
+      if (!nearExisting) {
+        merged.add(remote);
+      }
+    }
+
+    final List<EvStation> sorted = merged
         .map((EvStation s) => s.withDistanceFrom(latitude, longitude))
         .toList()
       ..sort(
@@ -168,7 +468,7 @@ class PublicEvStationRepository implements EvStationDataSource {
     try {
       final String query =
           '[out:json][timeout:8];node["amenity"="charging_station"]'
-          '(around:$radiusMeters,$latitude,$longitude);out 25;';
+          '(around:$radiusMeters,$latitude,$longitude);out 35;';
 
       final Uri uri = Uri.https('overpass-api.de', '/api/interpreter');
       final http.Response response = await _client
@@ -176,7 +476,7 @@ class PublicEvStationRepository implements EvStationDataSource {
             uri,
             headers: const <String, String>{
               'Content-Type': 'application/x-www-form-urlencoded',
-              'User-Agent': 'GoCarApp/1.1 (Flutter CarPlay/AndroidAuto)',
+              'User-Agent': 'GoCarApp/1.3 (Flutter CarPlay/AndroidAuto)',
             },
             body: <String, String>{'data': query},
           )
@@ -213,14 +513,25 @@ class PublicEvStationRepository implements EvStationDataSource {
       final Map<String, dynamic> tags =
           (el['tags'] as Map<String, dynamic>?) ?? const <String, dynamic>{};
 
-      final String name = (tags['name'] as String?)?.trim() ??
-          (tags['operator'] as String?)?.trim() ??
-          'EV Charging Station';
-      final String operatorName =
-          (tags['operator'] as String?)?.trim() ?? 'EV Network';
+      final String rawName = (tags['name'] as String?)?.trim() ??
+          (tags['name:th'] as String?)?.trim() ??
+          (tags['name:en'] as String?)?.trim() ??
+          '';
+      final String operatorName = (tags['operator'] as String?)?.trim() ??
+          (tags['brand'] as String?)?.trim() ??
+          'EV Public Network';
+
+      final String name = rawName.isNotEmpty
+          ? rawName
+          : (operatorName != 'EV Public Network'
+              ? '$operatorName EV Station'
+              : 'จุดชาร์จ EV สาธารณะ');
+
       final String address = <String>[
         if ((tags['addr:street'] as String?)?.isNotEmpty == true)
           tags['addr:street'] as String,
+        if ((tags['addr:district'] as String?)?.isNotEmpty == true)
+          tags['addr:district'] as String,
         if ((tags['addr:city'] as String?)?.isNotEmpty == true)
           tags['addr:city'] as String,
       ].join(', ');
@@ -236,8 +547,9 @@ class PublicEvStationRepository implements EvStationDataSource {
 
       final int? powerKw = _extractPowerKw(
         tags['socket:type2_combo:output'] as String? ??
+            tags['socket:chademo:output'] as String? ??
             tags['socket:type2:output'] as String? ??
-            tags['capacity'] as String?,
+            tags['maxpower'] as String?,
       );
 
       results.add(
@@ -311,7 +623,11 @@ class PublicEvStationRepository implements EvStationDataSource {
     if (match == null) {
       return null;
     }
-    return int.tryParse(match.group(1) ?? '');
+    final int? value = int.tryParse(match.group(1) ?? '');
+    if (value == null || value < 3) {
+      return null;
+    }
+    return value;
   }
 
   void dispose() {

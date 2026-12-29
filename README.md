@@ -130,9 +130,20 @@ flutter test
    ```
 4. บนจอ DHU จะเห็นทั้ง **GoCar** (แท็บวิทยุสด/รายการโปรด/ฟังล่าสุด/พอดแคสต์) และ **GoCar EV Stations** (แผนที่ + รายการจุดชาร์จ EV พร้อมปุ่มนำทาง)
 
-### B. ทดสอบ Apple CarPlay บน macOS (ด้วย Xcode Simulator)
-1. รันแอพบน iOS Simulator แล้วเลือกเมนู `I/O > External Displays > CarPlay`
-2. เปิด **GoCar** บนจอ CarPlay จะเห็น 4 แท็บซิงก์ตรงกับมือถือทันที เมื่อกดหัวใจ (Favorite) บนมือถือ รายการในแท็บ **รายการโปรด** บน CarPlay จะอัปเดตอัตโนมัติ
+### B. ทดสอบ Apple CarPlay บน macOS (ด้วย Xcode Simulator — พร้อมรันทันที)
+โปรเจกต์ `ios/Runner.xcodeproj` และ `ios/Podfile` ถูกผูกไฟล์ CarPlay (`AppDelegate.swift`, `SceneDelegate.swift`, `CarPlaySceneDelegate.swift`, `EvCarPlayTemplateBuilder.swift`, `Runner.entitlements`) และตั้งค่า `CODE_SIGN_ENTITLEMENTS` + Bundle ID (`com.gocar.app`) ไว้ครบถ้วนแล้ว ไม่ต้องลากไฟล์เพิ่มเองใน Xcode:
+
+```bash
+# บนเครื่อง Mac
+flutter pub get
+cd ios && pod install && cd ..
+flutter run
+```
+
+1. เมื่อแอพเปิดบน iOS Simulator (iOS 15+) ให้เลือกเมนูด้านบนของ Simulator:
+   **`I/O` > `External Displays` > `CarPlay`**
+2. หน้าต่าง **Apple CarPlay Simulator** จะเปิดขึ้นข้างๆ กดไอคอน **GoCar** จะเห็น **4 แท็บ** (`วิทยุสด`, `รายการโปรด`, `ฟังล่าสุด`, `พอดแคสต์ & เพลง`) และหน้า **Now Playing** ทันที (ทดสอบได้ฟรีโดยยังไม่ต้องมี Apple Developer Program)
+3. **หากยังไม่มีเครื่อง Mac:** สามารถ Push โปรเจกต์ขึ้น GitHub เพื่อรัน Workflow `.github/workflows/ios-carplay-build.yml` บน `macos-15` เพื่อตรวจสอบการคอมไพล์ Swift CarPlay และดาวน์โหลดไฟล์ `Runner.app` อัตโนมัติได้ทันทีครับ
 
 ### C. ทดสอบโหมดจอดรถ (Parked-Only Safety Gate)
 1. เปิดแท็บ **โหมดจอดรถ** บนแอพ (ในโหมด Debug)

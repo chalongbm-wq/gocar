@@ -88,7 +88,30 @@ class GoCarAudioHandler extends BaseAudioHandler
       pause();
     });
 
-    queue.add(GoCarCatalog.liveRadioNotifier.value);
+    final List<MediaItem> initialQueue = GoCarCatalog.liveRadioNotifier.value;
+    queue.add(initialQueue);
+    if (initialQueue.isNotEmpty) {
+      mediaItem.add(initialQueue.first);
+      playbackState.add(
+        PlaybackState(
+          controls: const <MediaControl>[
+            MediaControl.skipToPrevious,
+            MediaControl.play,
+            MediaControl.skipToNext,
+          ],
+          systemActions: const <MediaAction>{
+            MediaAction.play,
+            MediaAction.pause,
+            MediaAction.skipToNext,
+            MediaAction.skipToPrevious,
+          },
+          androidCompactActionIndices: const <int>[0, 1, 2],
+          processingState: AudioProcessingState.ready,
+          playing: false,
+          queueIndex: 0,
+        ),
+      );
+    }
 
     _player.playbackEventStream.listen(_broadcastState);
 
@@ -214,7 +237,7 @@ class GoCarAudioHandler extends BaseAudioHandler
 
   @override
   Future<void> play() async {
-    if (mediaItem.valueOrNull == null && queue.value.isNotEmpty) {
+    if (_currentQueueIndex < 0 && queue.value.isNotEmpty) {
       await _loadAndPlayIndex(0);
       return;
     }

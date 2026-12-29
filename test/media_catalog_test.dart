@@ -4,11 +4,16 @@ import 'package:gocar/models/ev_station.dart';
 import 'package:gocar/models/media_catalog.dart';
 import 'package:gocar/services/driving_state_service.dart';
 import 'package:gocar/services/ev_station_repository.dart';
+import 'package:gocar/services/place_search_service.dart';
 import 'package:gocar/services/radio_repository.dart';
+import 'package:gocar/services/route_service.dart';
 import 'package:gocar/services/user_media_store.dart';
+import 'package:gocar/ui/car_browser_screen.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 void main() {
+  TestWidgetsFlutterBinding.ensureInitialized();
+
   group('GoCarCatalog & UserMediaStore', () {
     test('exposes 4 top-level tabs fitting Apple CarPlay audio limit', () {
       final List<MediaItem> rootItems =
@@ -111,7 +116,7 @@ void main() {
     });
   });
 
-  group('DrivingStateService safety gate', () {
+  group('DrivingStateService safety gate & Driver/Passenger roles', () {
     test('is fail-closed when telemetry is unknown or missing', () {
       expect(
         DrivingStateService.evaluateState(speedKmh: null),
@@ -123,27 +128,154 @@ void main() {
       );
     });
 
-    test('locks video when moving and unlocks only when confirmed parked', () {
+    test('cuts video to audio-only at custom speed threshold in Driver mode', () {
       expect(
-        DrivingStateService.evaluateState(speedKmh: 0.0),
+        DrivingStateService.evaluateState(speedKmh: 0.0, speedCutoffKmh: 15.0),
         DrivingSafetyState.parked,
       );
       expect(
-        DrivingStateService.evaluateState(speedKmh: 2.5),
+        DrivingStateService.evaluateState(speedKmh: 14.9, speedCutoffKmh: 15.0),
         DrivingSafetyState.parked,
       );
       expect(
-        DrivingStateService.evaluateState(speedKmh: 3.0),
+        DrivingStateService.evaluateState(speedKmh: 15.0, speedCutoffKmh: 15.0),
         DrivingSafetyState.moving,
       );
+
+      const DrivingTelemetry driverStopped = DrivingTelemetry(
+        state: DrivingSafetyState.parked,
+        speedKmh: 0.0,
+        speedCutoffKmh: 15.0,
+        role: UserCarRole.driver,
+        source: 'gps',
+      );
+      expect(driverStopped.shouldShowVideo, isTrue);
+      expect(driverStopped.isAudioOnlyCutoff, isFalse);
+
+      const DrivingTelemetry driverMoving = DrivingTelemetry(
+        state: DrivingSafetyState.moving,
+        speedKmh: 40.0,
+        speedCutoffKmh: 15.0,
+        role: UserCarRole.driver,
+        source: 'gps',
+      );
+      expect(driverMoving.shouldShowVideo, isFalse);
+      expect(driverMoving.isAudioOnlyCutoff, isTrue);
+    });
+
+    test('keeps video visible in Passenger mode and persists settings', () async {
+      SharedPreferences.setMockInitialValues(<String, Object>{});
+      final DrivingStateService service = DrivingStateService();
+      await service.initialize();
+
+      await service.setSpeedCutoffKmh(20.0);
+      service.setDebugSpeedKmh(25.0);
+      expect(service.telemetry.value.role, UserCarRole.driver);
+      expect(service.telemetry.value.shouldShowVideo, isFalse);
+      expect(service.telemetry.value.isAudioOnlyCutoff, isTrue);
+
+      await service.setRole(UserCarRole.passenger);
+      expect(service.telemetry.value.role, UserCarRole.passenger);
+      expect(service.telemetry.value.shouldShowVideo, isTrue);
+      expect(service.telemetry.value.isAudioOnlyCutoff, isFalse);
+
+      // Verify persistence in a fresh instance.
+      final DrivingStateService reloaded = DrivingStateService();
+      await reloaded.initialize();
+      expect(reloaded.telemetry.value.role, UserCarRole.passenger);
+      expect(reloaded.telemetry.value.speedCutoffKmh, 20.0);
+      service.dispose();
+      reloaded.dispose();
+    });
+  });
+
+  group('CarBrowserScreen URL normalizer', () {
+    test('normalizes bare domains to HTTPS and plain text to Google search', () {
       expect(
-        DrivingStateService.evaluateState(speedKmh: 0.0, nativeIsParked: false),
-        DrivingSafetyState.moving,
+        CarBrowserScreen.normalizeInputToUri('google.com').toString(),
+        'https://google.com',
       );
       expect(
-        DrivingStateService.evaluateState(speedKmh: 20.0, nativeIsParked: true),
-        DrivingSafetyState.parked,
+        CarBrowserScreen.normalizeInputToUri('https://m.youtube.com').toString(),
+        'https://m.youtube.com',
       );
+      expect(
+        CarBrowserScreen.normalizeInputToUri('สถานีชาร์จ EV ใกล้ฉัน').toString(),
+        contains('https://www.google.com/search?q='),
+      );
+    });
+  });
+
+  group('OsrmRouteService parser', () {
+    test('parses OSRM GeoJSON coordinates and Thai turn instructions', () {
+      final DrivingRoute? route = OsrmRouteService.parseRouteJson(
+        <String, dynamic>{
+          'routes': <dynamic>[
+            <String, dynamic>{
+              'distance': 4200.0,
+              'duration': 540.0,
+              'geometry': <String, dynamic>{
+                'coordinates': <dynamic>[
+                  <double>[100.5018, 13.7563],
+                  <double>[100.5200, 13.7510],
+                  <double>[100.5393, 13.7466],
+                ],
+              },
+              'legs': <dynamic>[
+                <String, dynamic>{
+                  'steps': <dynamic>[
+                    <String, dynamic>{
+                      'name': 'ถ.ราชดำริ',
+                      'distance': 850.0,
+                      'maneuver': <String, dynamic>{
+                        'type': 'turn',
+                        'modifier': 'left',
+                      },
+                    },
+                  ],
+                },
+              ],
+            },
+          ],
+        },
+      );
+
+      expect(route, isNotNull);
+      expect(route!.points.length, 3);
+      expect(route.durationMinutes, 9);
+      expect(route.steps.first.instruction, contains('เลี้ยวซ้าย'));
+      expect(route.steps.first.instruction, contains('ถ.ราชดำริ'));
+    });
+  });
+
+  group('EV Brand Filter & Area Search', () {
+    test('matches Thai EV brands and detects brand queries', () {
+      final EvStation ptt = PublicEvStationRepository.fallbackThailandStations
+          .firstWhere((EvStation s) => s.id == 'ev_th_ptt_vibhavadi');
+      final EvStation pea = PublicEvStationRepository.fallbackThailandStations
+          .firstWhere((EvStation s) => s.id == 'ev_th_pea_volta_rama9');
+
+      expect(PublicEvStationRepository.matchesBrand(ptt, 'ptt'), isTrue);
+      expect(PublicEvStationRepository.matchesBrand(ptt, 'pea'), isFalse);
+      expect(PublicEvStationRepository.matchesBrand(pea, 'pea'), isTrue);
+      expect(PublicEvStationRepository.detectBrandKeyFromQuery('PEA VOLTA'), 'pea');
+      expect(PublicEvStationRepository.detectBrandKeyFromQuery('PTT'), 'ptt');
+    });
+
+    test('parses Nominatim place search JSON results', () {
+      final List<PlaceSearchResult> places =
+          NominatimPlaceSearchService.parseJsonList(<dynamic>[
+        <String, dynamic>{
+          'name': 'เมืองพัทยา',
+          'display_name': 'เมืองพัทยา, จังหวัดชลบุรี, ประเทศไทย',
+          'lat': '12.9366924',
+          'lon': '100.8865002',
+        },
+      ]);
+
+      expect(places.length, 1);
+      expect(places.first.name, 'เมืองพัทยา');
+      expect(places.first.latitude, closeTo(12.936, 0.01));
     });
   });
 }

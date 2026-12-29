@@ -1,0 +1,68 @@
+name: iOS CarPlay Build (macOS Cloud)
+
+on:
+  push:
+    branches: [ main, master ]
+  pull_request:
+    branches: [ main, master ]
+  workflow_dispatch:
+
+jobs:
+  build-ios-carplay:
+    name: Build GoCar iOS + CarPlay (Simulator & Unsigned IPA)
+    runs-on: macos-15
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Flutter (stable)
+        uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          cache: true
+
+      - name: Show Flutter & Xcode versions
+        run: |
+          flutter --version
+          xcodebuild -version
+
+      - name: Install Dart dependencies
+        run: flutter pub get
+
+      - name: Run Flutter unit tests
+        run: flutter test
+
+      - name: Precache iOS artifacts & generate macOS xcconfig
+        run: |
+          flutter precache --ios
+          flutter build ios --config-only --no-codesign
+
+      - name: Install CocoaPods dependencies
+        working-directory: ios
+        run: pod install --repo-update
+
+      - name: Build iOS Simulator app (CarPlay Simulator ready)
+        run: flutter build ios --simulator --debug --no-codesign
+
+      - name: Build iOS Release app (no codesign) & package unsigned IPA
+        run: |
+          flutter build ios --release --no-codesign
+          mkdir -p build/ios/ipa/Payload
+          cp -r build/ios/iphoneos/Runner.app build/ios/ipa/Payload/
+          cd build/ios/ipa
+          zip -r GoCar-unsigned.ipa Payload
+
+      - name: Upload iOS Simulator Runner.app artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: GoCar-iOS-Simulator-App
+          path: build/ios/iphonesimulator/Runner.app
+          retention-days: 14
+
+      - name: Upload Unsigned iOS IPA artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: GoCar-iOS-Unsigned-IPA
+          path: build/ios/ipa/GoCar-unsigned.ipa
+          retention-days: 14
