@@ -108,9 +108,26 @@ class _HomeScreenState extends State<HomeScreen> {
                 mainAxisSize: MainAxisSize.min,
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: <Widget>[
-                  const Text(
-                    'ตั้งค่า GoCar',
-                    style: TextStyle(fontSize: 19, fontWeight: FontWeight.bold),
+                  Row(
+                    children: <Widget>[
+                      ClipRRect(
+                        borderRadius: BorderRadius.circular(8),
+                        child: Image.asset(
+                          'assets/images/gocar_logo.png',
+                          width: 30,
+                          height: 30,
+                          fit: BoxFit.cover,
+                        ),
+                      ),
+                      const SizedBox(width: 10),
+                      const Text(
+                        'ตั้งค่า GoCar',
+                        style: TextStyle(
+                          fontSize: 19,
+                          fontWeight: FontWeight.bold,
+                        ),
+                      ),
+                    ],
                   ),
                   const SizedBox(height: 14),
                   // Light / Dark Theme toggle
@@ -443,6 +460,16 @@ class _HomeScreenState extends State<HomeScreen> {
           padding: const EdgeInsets.fromLTRB(18, 12, 14, 8),
           child: Row(
             children: <Widget>[
+              ClipRRect(
+                borderRadius: BorderRadius.circular(9),
+                child: Image.asset(
+                  'assets/images/gocar_logo.png',
+                  width: isLandscape ? 28 : 34,
+                  height: isLandscape ? 28 : 34,
+                  fit: BoxFit.cover,
+                ),
+              ),
+              const SizedBox(width: 10),
               Text(
                 'GoCar Radio',
                 style: TextStyle(
