@@ -16,16 +16,23 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@v4
 
+      - name: Select newest available Xcode on runner
+        run: |
+          ls -d /Applications/Xcode*.app
+          LATEST_XCODE=$(ls -d /Applications/Xcode*.app | grep -v 'beta' | sort -V | tail -n 1)
+          echo "Selecting $LATEST_XCODE"
+          sudo xcode-select -s "$LATEST_XCODE/Contents/Developer"
+          xcodebuild -version
+          swift --version
+
       - name: Setup Flutter (stable)
         uses: subosito/flutter-action@v2
         with:
           channel: stable
           cache: true
 
-      - name: Show Flutter & Xcode versions
-        run: |
-          flutter --version
-          xcodebuild -version
+      - name: Show Flutter version
+        run: flutter --version
 
       - name: Install Dart dependencies
         run: flutter pub get
@@ -33,14 +40,8 @@ jobs:
       - name: Run Flutter unit tests
         run: flutter test
 
-      - name: Precache iOS artifacts & generate macOS xcconfig
-        run: |
-          flutter precache --ios
-          flutter build ios --config-only --no-codesign
-
-      - name: Install CocoaPods dependencies
-        working-directory: ios
-        run: pod install --repo-update
+      - name: Precache iOS artifacts
+        run: flutter precache --ios
 
       - name: Build iOS Simulator app (CarPlay Simulator ready)
         run: flutter build ios --simulator --debug --no-codesign
