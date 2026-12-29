@@ -21,6 +21,7 @@ class HomeScreen extends StatefulWidget {
     required this.userStore,
     required this.evRepository,
     required this.drivingStateService,
+    required this.themeModeNotifier,
   });
 
   final GoCarAudioHandler audioHandler;
@@ -28,13 +29,15 @@ class HomeScreen extends StatefulWidget {
   final UserMediaStore userStore;
   final EvStationDataSource evRepository;
   final DrivingStateService drivingStateService;
+  final ValueNotifier<ThemeMode> themeModeNotifier;
 
   @override
   State<HomeScreen> createState() => _HomeScreenState();
 }
 
 class _HomeScreenState extends State<HomeScreen> {
-  int _navIndex = 0;
+  // Default to index 1 (Browser) so opening on iPhone shows the clean iOS Browser screen right away!
+  int _navIndex = 1;
   int _audioCategoryIndex = 0;
   bool _isFullscreen = false;
   bool _refreshingRadio = false;
@@ -85,26 +88,69 @@ class _HomeScreenState extends State<HomeScreen> {
   }
 
   Future<void> _openDrivingControlSheet() async {
+    final bool isDark = Theme.of(context).brightness == Brightness.dark;
     await showModalBottomSheet<void>(
       context: context,
       isScrollControlled: true,
-      backgroundColor: const Color(0xFF0E1627),
+      backgroundColor: isDark ? const Color(0xFF0E1627) : Colors.white,
       showDragHandle: true,
       builder: (BuildContext sheetContext) {
         return ValueListenableBuilder<DrivingTelemetry>(
           valueListenable: widget.drivingStateService.telemetry,
           builder: (BuildContext context, DrivingTelemetry telemetry, _) {
             return SingleChildScrollView(
-              padding: const EdgeInsets.fromLTRB(20, 4, 20, 24),
+              padding: const EdgeInsets.fromLTRB(20, 4, 20, 26),
               child: Column(
                 mainAxisSize: MainAxisSize.min,
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: <Widget>[
                   const Text(
-                    'โหมดผู้ขับขี่ / ผู้โดยสาร & ความเร็วตัดภาพ',
-                    style: TextStyle(fontSize: 17, fontWeight: FontWeight.bold),
+                    'ตั้งค่า GoCar',
+                    style: TextStyle(fontSize: 19, fontWeight: FontWeight.bold),
                   ),
-                  const SizedBox(height: 12),
+                  const SizedBox(height: 14),
+                  // Light / Dark Theme toggle
+                  ValueListenableBuilder<ThemeMode>(
+                    valueListenable: widget.themeModeNotifier,
+                    builder: (_, ThemeMode mode, __) {
+                      return Row(
+                        children: <Widget>[
+                          const Icon(Icons.palette_outlined, size: 20),
+                          const SizedBox(width: 8),
+                          const Expanded(
+                            child: Text(
+                              'ธีมหน้าจอ',
+                              style: TextStyle(fontWeight: FontWeight.w600),
+                            ),
+                          ),
+                          SegmentedButton<ThemeMode>(
+                            segments: const <ButtonSegment<ThemeMode>>[
+                              ButtonSegment<ThemeMode>(
+                                value: ThemeMode.light,
+                                icon: Icon(Icons.light_mode_rounded, size: 16),
+                                label: Text('สว่าง'),
+                              ),
+                              ButtonSegment<ThemeMode>(
+                                value: ThemeMode.dark,
+                                icon: Icon(Icons.dark_mode_rounded, size: 16),
+                                label: Text('มืด'),
+                              ),
+                            ],
+                            selected: <ThemeMode>{mode},
+                            onSelectionChanged: (Set<ThemeMode> sel) {
+                              widget.themeModeNotifier.value = sel.first;
+                            },
+                          ),
+                        ],
+                      );
+                    },
+                  ),
+                  const SizedBox(height: 16),
+                  const Text(
+                    'โหมดผู้ขับขี่ / ผู้โดยสาร',
+                    style: TextStyle(fontWeight: FontWeight.w600),
+                  ),
+                  const SizedBox(height: 8),
                   SizedBox(
                     width: double.infinity,
                     child: SegmentedButton<UserCarRole>(
@@ -159,15 +205,12 @@ class _HomeScreenState extends State<HomeScreen> {
                     Row(
                       mainAxisAlignment: MainAxisAlignment.spaceBetween,
                       children: <Widget>[
-                        const Text(
-                          'จำลองความเร็วรถ (Debug)',
-                          style: TextStyle(color: Colors.white70),
-                        ),
+                        const Text('จำลองความเร็วรถ (Debug)'),
                         Text(
                           '${telemetry.speedKmh.toStringAsFixed(0)} กม./ชม.',
                           style: const TextStyle(
                             fontWeight: FontWeight.bold,
-                            color: Color(0xFF38BDF8),
+                            color: Color(0xFF0284C7),
                           ),
                         ),
                       ],
@@ -177,7 +220,6 @@ class _HomeScreenState extends State<HomeScreen> {
                       min: 0,
                       max: 100,
                       divisions: 20,
-                      activeColor: const Color(0xFF38BDF8),
                       onChanged: widget.drivingStateService.setDebugSpeedKmh,
                     ),
                     Wrap(
@@ -187,11 +229,6 @@ class _HomeScreenState extends State<HomeScreen> {
                           label: const Text('หยุด 0'),
                           onPressed: () =>
                               widget.drivingStateService.setDebugSpeedKmh(0),
-                        ),
-                        ActionChip(
-                          label: const Text('ช้า 5'),
-                          onPressed: () =>
-                              widget.drivingStateService.setDebugSpeedKmh(5),
                         ),
                         ActionChip(
                           label: const Text('วิ่ง 25'),
@@ -220,7 +257,6 @@ class _HomeScreenState extends State<HomeScreen> {
       context: context,
       builder: (BuildContext dialogContext) {
         return AlertDialog(
-          backgroundColor: const Color(0xFF11192B),
           title: const Row(
             children: <Widget>[
               Icon(Icons.warning_amber_rounded, color: Colors.amber),
@@ -250,26 +286,19 @@ class _HomeScreenState extends State<HomeScreen> {
 
   @override
   Widget build(BuildContext context) {
+    final bool isDark = Theme.of(context).brightness == Brightness.dark;
+
     return LayoutBuilder(
       builder: (BuildContext context, BoxConstraints constraints) {
-        // Use sleek Left Car Dock on ANY landscape screen (e.g., Android Auto / Automotive OS)
-        // to maximize vertical height for video & browser!
         final bool isLandscapeCar =
             constraints.maxWidth > constraints.maxHeight ||
                 constraints.maxWidth >= 600;
 
+        // 0: Radio/Home, 1: Browser, 2: Video, 3: EV Map
         final Widget pages = IndexedStack(
           index: _navIndex,
           children: <Widget>[
-            _buildAudioHub(isLandscapeCar),
-            ParkedMediaScreen(
-              drivingStateService: widget.drivingStateService,
-              audioHandler: widget.audioHandler,
-              isFullscreen: _isFullscreen,
-              onToggleFullscreen: () =>
-                  setState(() => _isFullscreen = !_isFullscreen),
-              onOpenControlSheet: _openDrivingControlSheet,
-            ),
+            _buildAudioHub(isLandscapeCar, isDark),
             CarBrowserScreen(
               drivingStateService: widget.drivingStateService,
               isFullscreen: _isFullscreen,
@@ -281,6 +310,14 @@ class _HomeScreenState extends State<HomeScreen> {
               }),
               onOpenControlSheet: _openDrivingControlSheet,
             ),
+            ParkedMediaScreen(
+              drivingStateService: widget.drivingStateService,
+              audioHandler: widget.audioHandler,
+              isFullscreen: _isFullscreen,
+              onToggleFullscreen: () =>
+                  setState(() => _isFullscreen = !_isFullscreen),
+              onOpenControlSheet: _openDrivingControlSheet,
+            ),
             EvStationsScreen(
               repository: widget.evRepository,
               onStationsUpdated: (List<EvStation> stations) {
@@ -290,7 +327,6 @@ class _HomeScreenState extends State<HomeScreen> {
           ],
         );
 
-        // Cinema Fullscreen mode: hide dock and mini-player for edge-to-edge display.
         if (_isFullscreen && (_navIndex == 1 || _navIndex == 2)) {
           return Scaffold(
             backgroundColor: Colors.black,
@@ -298,9 +334,9 @@ class _HomeScreenState extends State<HomeScreen> {
           );
         }
 
-        // Show Mini-Player only on Audio tab so Video, Browser, and EV Map get 100% screen height.
         final bool showMiniPlayer = _navIndex == 0;
 
+        // Landscape Car Dashboard (Left Car Dock)
         if (isLandscapeCar) {
           return Scaffold(
             body: SafeArea(
@@ -309,11 +345,12 @@ class _HomeScreenState extends State<HomeScreen> {
                   _CarLeftDock(
                     selectedIndex: _navIndex,
                     drivingStateService: widget.drivingStateService,
+                    isDark: isDark,
                     onSelect: (int i) => setState(() {
                       _isFullscreen = false;
                       _navIndex = i;
                     }),
-                    onTapDrivingPill: _openDrivingControlSheet,
+                    onTapSettings: _openDrivingControlSheet,
                   ),
                   Expanded(
                     child: Column(
@@ -323,6 +360,7 @@ class _HomeScreenState extends State<HomeScreen> {
                           _MiniPlayerBar(
                             audioHandler: widget.audioHandler,
                             userStore: widget.userStore,
+                            isDark: isDark,
                           ),
                       ],
                     ),
@@ -333,97 +371,53 @@ class _HomeScreenState extends State<HomeScreen> {
           );
         }
 
-        // Portrait phone layout
+        // Portrait Phone Layout with Floating Liquid-Glass Pill Bottom Bar (matching Screenshot 2!)
         return Scaffold(
           body: SafeArea(
-            bottom: false,
-            child: Column(
+            child: Stack(
               children: <Widget>[
-                _buildCompactPhoneTopBar(),
-                Expanded(child: pages),
-                if (showMiniPlayer)
-                  _MiniPlayerBar(
-                    audioHandler: widget.audioHandler,
-                    userStore: widget.userStore,
+                Column(
+                  children: <Widget>[
+                    Expanded(child: pages),
+                    if (showMiniPlayer)
+                      Padding(
+                        padding: const EdgeInsets.only(bottom: 78),
+                        child: _MiniPlayerBar(
+                          audioHandler: widget.audioHandler,
+                          userStore: widget.userStore,
+                          isDark: isDark,
+                        ),
+                      ),
+                  ],
+                ),
+                Positioned(
+                  left: 16,
+                  right: 16,
+                  bottom: 10,
+                  child: _FloatingPillNavBar(
+                    selectedIndex: _navIndex,
+                    isDark: isDark,
+                    onSelect: (int i) {
+                      if (i == 4) {
+                        _openDrivingControlSheet();
+                        return;
+                      }
+                      setState(() {
+                        _isFullscreen = false;
+                        _navIndex = i;
+                      });
+                    },
                   ),
+                ),
               ],
             ),
-          ),
-          bottomNavigationBar: NavigationBar(
-            selectedIndex: _navIndex,
-            height: 62,
-            backgroundColor: const Color(0xFF0A101F),
-            indicatorColor: const Color(0xFF38BDF8).withValues(alpha: 0.2),
-            onDestinationSelected: (int index) => setState(() {
-              _isFullscreen = false;
-              _navIndex = index;
-            }),
-            destinations: const <NavigationDestination>[
-              NavigationDestination(
-                icon: Icon(Icons.radio_outlined),
-                selectedIcon: Icon(Icons.radio_rounded),
-                label: 'วิทยุ',
-              ),
-              NavigationDestination(
-                icon: Icon(Icons.ondemand_video_outlined),
-                selectedIcon: Icon(Icons.ondemand_video_rounded),
-                label: 'วิดีโอ',
-              ),
-              NavigationDestination(
-                icon: Icon(Icons.public_outlined),
-                selectedIcon: Icon(Icons.public_rounded),
-                label: 'เว็บ',
-              ),
-              NavigationDestination(
-                icon: Icon(Icons.ev_station_outlined),
-                selectedIcon: Icon(Icons.ev_station_rounded),
-                label: 'ชาร์จ EV',
-              ),
-            ],
           ),
         );
       },
     );
   }
 
-  Widget _buildCompactPhoneTopBar() {
-    const List<String> titles = <String>[
-      'GoCar วิทยุ',
-      'GoCar วิดีโอ',
-      'GoCar เว็บ',
-      'จุดชาร์จ EV',
-    ];
-    return Container(
-      height: 50,
-      padding: const EdgeInsets.symmetric(horizontal: 14),
-      decoration: const BoxDecoration(
-        color: Color(0xFF0A101F),
-        border: Border(bottom: BorderSide(color: Color(0xFF1E293B))),
-      ),
-      child: Row(
-        children: <Widget>[
-          const Icon(
-            Icons.directions_car_filled_rounded,
-            size: 20,
-            color: Color(0xFF38BDF8),
-          ),
-          const SizedBox(width: 8),
-          Expanded(
-            child: Text(
-              titles[_navIndex],
-              style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w700),
-            ),
-          ),
-          _DrivingRolePill(
-            drivingStateService: widget.drivingStateService,
-            onTap: _openDrivingControlSheet,
-          ),
-        ],
-      ),
-    );
-  }
-
-  Widget _buildAudioHub(bool isLandscape) {
+  Widget _buildAudioHub(bool isLandscape, bool isDark) {
     const List<({String label, IconData icon})> tabs =
         <({String label, IconData icon})>[
       (label: 'วิทยุสด', icon: Icons.radio_rounded),
@@ -432,93 +426,88 @@ class _HomeScreenState extends State<HomeScreen> {
       (label: 'พอดแคสต์ & เพลง', icon: Icons.music_note_rounded),
     ];
 
+    final Color fieldFill =
+        isDark ? const Color(0xFF11192B) : const Color(0xFFF2F2F7);
+    final Color titleColor = isDark ? Colors.white : const Color(0xFF0F172A);
+
     return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
       children: <Widget>[
         Padding(
-          padding: const EdgeInsets.fromLTRB(14, 10, 14, 6),
+          padding: const EdgeInsets.fromLTRB(18, 12, 14, 8),
           child: Row(
             children: <Widget>[
-              Expanded(
-                child: SizedBox(
-                  height: 42,
-                  child: TextField(
-                    controller: _searchController,
-                    textInputAction: TextInputAction.search,
-                    onSubmitted: _runSearch,
-                    style: const TextStyle(fontSize: 14),
-                    decoration: InputDecoration(
-                      hintText: 'ค้นหาสถานีวิทยุไทย / สากล...',
-                      hintStyle: const TextStyle(color: Colors.white38),
-                      prefixIcon: const Icon(
-                        Icons.search_rounded,
-                        size: 20,
-                        color: Color(0xFF38BDF8),
-                      ),
-                      suffixIcon: _searchQuery.isNotEmpty
-                          ? IconButton(
-                              icon: const Icon(Icons.close_rounded, size: 18),
-                              onPressed: () {
-                                _searchController.clear();
-                                _runSearch('');
-                              },
-                            )
-                          : null,
-                      filled: true,
-                      fillColor: const Color(0xFF11192B),
-                      contentPadding: const EdgeInsets.symmetric(vertical: 0),
-                      border: OutlineInputBorder(
-                        borderRadius: BorderRadius.circular(22),
-                        borderSide: const BorderSide(color: Color(0xFF1E293B)),
-                      ),
-                      enabledBorder: OutlineInputBorder(
-                        borderRadius: BorderRadius.circular(22),
-                        borderSide: const BorderSide(color: Color(0xFF1E293B)),
-                      ),
-                    ),
-                  ),
+              Text(
+                'GoCar Radio',
+                style: TextStyle(
+                  fontSize: isLandscape ? 20 : 28,
+                  fontWeight: FontWeight.w800,
+                  color: titleColor,
                 ),
               ),
-              const SizedBox(width: 8),
+              const Spacer(),
               IconButton(
                 tooltip: 'อัปเดตสถานีวิทยุไทยสด',
-                style: IconButton.styleFrom(
-                  backgroundColor: const Color(0xFF11192B),
-                  minimumSize: const Size(42, 42),
-                ),
                 icon: _refreshingRadio
                     ? const SizedBox(
                         width: 18,
                         height: 18,
                         child: CircularProgressIndicator(strokeWidth: 2),
                       )
-                    : const Icon(Icons.sync_rounded, size: 20),
+                    : const Icon(Icons.sync_rounded),
                 onPressed: _refreshingRadio ? null : _refreshRadio,
               ),
             ],
+          ),
+        ),
+        Padding(
+          padding: const EdgeInsets.fromLTRB(16, 0, 16, 8),
+          child: SizedBox(
+            height: 44,
+            child: TextField(
+              controller: _searchController,
+              textInputAction: TextInputAction.search,
+              onSubmitted: _runSearch,
+              decoration: InputDecoration(
+                hintText: 'ค้นหาสถานีวิทยุไทย / สากล...',
+                prefixIcon: const Icon(Icons.search_rounded, size: 20),
+                suffixIcon: _searchQuery.isNotEmpty
+                    ? IconButton(
+                        icon: const Icon(Icons.close_rounded, size: 18),
+                        onPressed: () {
+                          _searchController.clear();
+                          _runSearch('');
+                        },
+                      )
+                    : null,
+                filled: true,
+                fillColor: fieldFill,
+                contentPadding: const EdgeInsets.symmetric(vertical: 0),
+                border: OutlineInputBorder(
+                  borderRadius: BorderRadius.circular(22),
+                  borderSide: BorderSide.none,
+                ),
+              ),
+            ),
           ),
         ),
         if (_searchResults == null)
           SizedBox(
             height: 42,
             child: ListView.separated(
-              padding: const EdgeInsets.symmetric(horizontal: 14),
+              padding: const EdgeInsets.symmetric(horizontal: 16),
               scrollDirection: Axis.horizontal,
               itemCount: tabs.length,
               separatorBuilder: (_, __) => const SizedBox(width: 8),
               itemBuilder: (BuildContext context, int i) {
                 final bool selected = i == _audioCategoryIndex;
                 return ChoiceChip(
-                  avatar: Icon(
-                    tabs[i].icon,
-                    size: 15,
-                    color: selected ? Colors.white : const Color(0xFF38BDF8),
-                  ),
+                  avatar: Icon(tabs[i].icon, size: 15),
                   label: Text(
                     tabs[i].label,
-                    style: TextStyle(
+                    style: const TextStyle(
                       fontSize: 12,
                       fontWeight: FontWeight.w600,
-                      color: selected ? Colors.white : Colors.white70,
                     ),
                   ),
                   selected: selected,
@@ -537,15 +526,16 @@ class _HomeScreenState extends State<HomeScreen> {
                   audioHandler: widget.audioHandler,
                   userStore: widget.userStore,
                   isWide: isLandscape,
+                  isDark: isDark,
                   playDirectly: true,
                 )
-              : _buildCategoryBody(isLandscape),
+              : _buildCategoryBody(isLandscape, isDark),
         ),
       ],
     );
   }
 
-  Widget _buildCategoryBody(bool isWide) {
+  Widget _buildCategoryBody(bool isWide, bool isDark) {
     switch (_audioCategoryIndex) {
       case 0:
         return ValueListenableBuilder<List<MediaItem>>(
@@ -556,6 +546,7 @@ class _HomeScreenState extends State<HomeScreen> {
             audioHandler: widget.audioHandler,
             userStore: widget.userStore,
             isWide: isWide,
+            isDark: isDark,
           ),
         );
       case 1:
@@ -564,10 +555,11 @@ class _HomeScreenState extends State<HomeScreen> {
           builder: (_, List<MediaItem> favs, __) => _MediaItemGridOrList(
             items: favs,
             emptyText:
-                'แตะไอคอนหัวใจที่สถานีหรือเพลงเพื่อเพิ่มในรายการโปรด\n(ซิงก์ขึ้นหน้าจอรถยนต์อัตโนมัติ)',
+                'แตะไอคอนหัวใจที่สถานีหรือเพลงเพื่อเพิ่มในรายการโปรด\n(ซิงก์ขึ้น CarPlay / Android Auto อัตโนมัติ)',
             audioHandler: widget.audioHandler,
             userStore: widget.userStore,
             isWide: isWide,
+            isDark: isDark,
           ),
         );
       case 2:
@@ -579,6 +571,7 @@ class _HomeScreenState extends State<HomeScreen> {
             audioHandler: widget.audioHandler,
             userStore: widget.userStore,
             isWide: isWide,
+            isDark: isDark,
           ),
         );
       default:
@@ -588,65 +581,99 @@ class _HomeScreenState extends State<HomeScreen> {
           audioHandler: widget.audioHandler,
           userStore: widget.userStore,
           isWide: isWide,
+          isDark: isDark,
         );
     }
   }
 }
 
-class _DrivingRolePill extends StatelessWidget {
-  const _DrivingRolePill({
-    required this.drivingStateService,
-    required this.onTap,
+/// Floating Liquid-Glass Rounded Pill Bottom Navigation Bar matching the iOS reference screenshot.
+class _FloatingPillNavBar extends StatelessWidget {
+  const _FloatingPillNavBar({
+    required this.selectedIndex,
+    required this.isDark,
+    required this.onSelect,
   });
 
-  final DrivingStateService drivingStateService;
-  final VoidCallback onTap;
+  final int selectedIndex;
+  final bool isDark;
+  final ValueChanged<int> onSelect;
+
+  static const List<({String label, IconData icon})> _items =
+      <({String label, IconData icon})>[
+    (label: 'Home', icon: Icons.home_rounded),
+    (label: 'Browser', icon: Icons.public_rounded),
+    (label: 'Video', icon: Icons.ondemand_video_rounded),
+    (label: 'EV Map', icon: Icons.ev_station_rounded),
+    (label: 'Settings', icon: Icons.settings_rounded),
+  ];
 
   @override
   Widget build(BuildContext context) {
-    return ValueListenableBuilder<DrivingTelemetry>(
-      valueListenable: drivingStateService.telemetry,
-      builder: (_, DrivingTelemetry telemetry, __) {
-        final Color badgeColor = telemetry.shouldShowVideo
-            ? const Color(0xFF34D399)
-            : Colors.orangeAccent;
+    final Color barBg =
+        isDark ? const Color(0xEB11192B) : const Color(0xFAFFFFFF);
+    final Color borderColor =
+        isDark ? const Color(0xFF26334D) : const Color(0xFFE5E7EB);
+    final Color activePillBg =
+        isDark ? const Color(0xFF1F2D45) : const Color(0xFFECEEF2);
+    const Color activeAccent = Color(0xFF16A34A);
+    final Color inactiveColor =
+        isDark ? Colors.white70 : const Color(0xFF111827);
 
-        return InkWell(
-          borderRadius: BorderRadius.circular(18),
-          onTap: onTap,
-          child: Container(
-            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
-            decoration: BoxDecoration(
-              color: badgeColor.withValues(alpha: 0.15),
-              borderRadius: BorderRadius.circular(18),
-              border: Border.all(color: badgeColor.withValues(alpha: 0.65)),
-            ),
-            child: Row(
-              mainAxisSize: MainAxisSize.min,
-              children: <Widget>[
-                Icon(
-                  telemetry.role == UserCarRole.passenger
-                      ? Icons.airline_seat_recline_normal_rounded
-                      : Icons.speed_rounded,
-                  size: 14,
-                  color: badgeColor,
-                ),
-                const SizedBox(width: 5),
-                Text(
-                  telemetry.role == UserCarRole.passenger
-                      ? 'ผู้โดยสาร'
-                      : '${telemetry.speedKmh.toStringAsFixed(0)} กม./ชม.',
-                  style: TextStyle(
-                    fontSize: 11,
-                    fontWeight: FontWeight.w700,
-                    color: badgeColor,
-                  ),
-                ),
-              ],
-            ),
+    return Container(
+      height: 66,
+      padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 5),
+      decoration: BoxDecoration(
+        color: barBg,
+        borderRadius: BorderRadius.circular(34),
+        border: Border.all(color: borderColor, width: 1.2),
+        boxShadow: <BoxShadow>[
+          BoxShadow(
+            color: Colors.black.withValues(alpha: isDark ? 0.45 : 0.12),
+            blurRadius: 22,
+            offset: const Offset(0, 8),
           ),
-        );
-      },
+        ],
+      ),
+      child: Row(
+        children: List<Widget>.generate(_items.length, (int i) {
+          final bool active = i == selectedIndex;
+          return Expanded(
+            child: InkWell(
+              borderRadius: BorderRadius.circular(28),
+              onTap: () => onSelect(i),
+              child: AnimatedContainer(
+                duration: const Duration(milliseconds: 180),
+                decoration: BoxDecoration(
+                  color: active ? activePillBg : Colors.transparent,
+                  borderRadius: BorderRadius.circular(28),
+                ),
+                child: Column(
+                  mainAxisAlignment: MainAxisAlignment.center,
+                  children: <Widget>[
+                    Icon(
+                      _items[i].icon,
+                      size: 23,
+                      color: active ? activeAccent : inactiveColor,
+                    ),
+                    const SizedBox(height: 2),
+                    Text(
+                      _items[i].label,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(
+                        fontSize: 10,
+                        fontWeight: active ? FontWeight.w700 : FontWeight.w500,
+                        color: active ? activeAccent : inactiveColor,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          );
+        }),
+      ),
     );
   }
 }
@@ -655,30 +682,37 @@ class _CarLeftDock extends StatelessWidget {
   const _CarLeftDock({
     required this.selectedIndex,
     required this.drivingStateService,
+    required this.isDark,
     required this.onSelect,
-    required this.onTapDrivingPill,
+    required this.onTapSettings,
   });
 
   final int selectedIndex;
   final DrivingStateService drivingStateService;
+  final bool isDark;
   final ValueChanged<int> onSelect;
-  final VoidCallback onTapDrivingPill;
+  final VoidCallback onTapSettings;
 
   static const List<({String label, IconData icon})> _items =
       <({String label, IconData icon})>[
     (label: 'วิทยุ', icon: Icons.radio_rounded),
-    (label: 'วิดีโอ', icon: Icons.ondemand_video_rounded),
     (label: 'เว็บ', icon: Icons.public_rounded),
+    (label: 'วิดีโอ', icon: Icons.ondemand_video_rounded),
     (label: 'ชาร์จ EV', icon: Icons.ev_station_rounded),
   ];
 
   @override
   Widget build(BuildContext context) {
+    final Color bg = isDark ? const Color(0xFF0A101F) : const Color(0xFFF8FAFC);
+    final Color border =
+        isDark ? const Color(0xFF1E293B) : const Color(0xFFE5E7EB);
+    final Color inactiveText = isDark ? Colors.white54 : const Color(0xFF475569);
+
     return Container(
       width: 72,
-      decoration: const BoxDecoration(
-        color: Color(0xFF0A101F),
-        border: Border(right: BorderSide(color: Color(0xFF1E293B))),
+      decoration: BoxDecoration(
+        color: bg,
+        border: Border(right: BorderSide(color: border)),
       ),
       child: Column(
         children: <Widget>[
@@ -696,20 +730,13 @@ class _CarLeftDock extends StatelessWidget {
                     width: 60,
                     padding: const EdgeInsets.symmetric(vertical: 8),
                     decoration: BoxDecoration(
-                      gradient: active
-                          ? LinearGradient(
-                              colors: <Color>[
-                                const Color(0xFF0284C7).withValues(alpha: 0.35),
-                                const Color(0xFF38BDF8).withValues(alpha: 0.16),
-                              ],
-                              begin: Alignment.topLeft,
-                              end: Alignment.bottomRight,
-                            )
-                          : null,
+                      color: active
+                          ? const Color(0xFF16A34A).withValues(alpha: 0.16)
+                          : Colors.transparent,
                       borderRadius: BorderRadius.circular(14),
                       border: Border.all(
                         color: active
-                            ? const Color(0xFF38BDF8).withValues(alpha: 0.85)
+                            ? const Color(0xFF16A34A)
                             : Colors.transparent,
                       ),
                     ),
@@ -719,9 +746,8 @@ class _CarLeftDock extends StatelessWidget {
                         Icon(
                           _items[i].icon,
                           size: 22,
-                          color: active
-                              ? const Color(0xFF38BDF8)
-                              : Colors.white54,
+                          color:
+                              active ? const Color(0xFF16A34A) : inactiveText,
                         ),
                         const SizedBox(height: 2),
                         Text(
@@ -730,7 +756,9 @@ class _CarLeftDock extends StatelessWidget {
                             fontSize: 10,
                             fontWeight:
                                 active ? FontWeight.w700 : FontWeight.w500,
-                            color: active ? Colors.white : Colors.white54,
+                            color: active
+                                ? const Color(0xFF16A34A)
+                                : inactiveText,
                           ),
                         ),
                       ],
@@ -744,31 +772,25 @@ class _CarLeftDock extends StatelessWidget {
             valueListenable: drivingStateService.telemetry,
             builder: (_, DrivingTelemetry telemetry, __) {
               final Color c = telemetry.shouldShowVideo
-                  ? const Color(0xFF34D399)
+                  ? const Color(0xFF16A34A)
                   : Colors.orangeAccent;
               return Padding(
                 padding: const EdgeInsets.only(bottom: 10),
                 child: InkWell(
                   borderRadius: BorderRadius.circular(12),
-                  onTap: onTapDrivingPill,
+                  onTap: onTapSettings,
                   child: Container(
                     width: 60,
                     padding: const EdgeInsets.symmetric(vertical: 6),
                     decoration: BoxDecoration(
-                      color: c.withValues(alpha: 0.16),
+                      color: c.withValues(alpha: 0.14),
                       borderRadius: BorderRadius.circular(12),
                       border: Border.all(color: c.withValues(alpha: 0.6)),
                     ),
                     child: Column(
                       mainAxisSize: MainAxisSize.min,
                       children: <Widget>[
-                        Icon(
-                          telemetry.role == UserCarRole.passenger
-                              ? Icons.airline_seat_recline_normal_rounded
-                              : Icons.speed_rounded,
-                          size: 16,
-                          color: c,
-                        ),
+                        Icon(Icons.settings_rounded, size: 16, color: c),
                         const SizedBox(height: 2),
                         Text(
                           telemetry.role == UserCarRole.passenger
@@ -800,6 +822,7 @@ class _MediaItemGridOrList extends StatelessWidget {
     required this.audioHandler,
     required this.userStore,
     required this.isWide,
+    required this.isDark,
     this.playDirectly = false,
   });
 
@@ -808,6 +831,7 @@ class _MediaItemGridOrList extends StatelessWidget {
   final GoCarAudioHandler audioHandler;
   final UserMediaStore userStore;
   final bool isWide;
+  final bool isDark;
   final bool playDirectly;
 
   @override
@@ -819,7 +843,10 @@ class _MediaItemGridOrList extends StatelessWidget {
           child: Text(
             emptyText,
             textAlign: TextAlign.center,
-            style: const TextStyle(color: Colors.white60, height: 1.5),
+            style: TextStyle(
+              color: isDark ? Colors.white60 : Colors.black54,
+              height: 1.5,
+            ),
           ),
         ),
       );
@@ -838,7 +865,7 @@ class _MediaItemGridOrList extends StatelessWidget {
               builder: (_, __, ___) {
                 if (isWide) {
                   return GridView.builder(
-                    padding: const EdgeInsets.fromLTRB(14, 4, 14, 12),
+                    padding: const EdgeInsets.fromLTRB(16, 4, 16, 16),
                     itemCount: items.length,
                     gridDelegate:
                         const SliverGridDelegateWithFixedCrossAxisCount(
@@ -847,27 +874,23 @@ class _MediaItemGridOrList extends StatelessWidget {
                       mainAxisSpacing: 10,
                       mainAxisExtent: 74,
                     ),
-                    itemBuilder: (BuildContext context, int index) {
-                      return _buildTrackTile(
-                        items[index],
-                        currentId: currentId,
-                        isPlaying: isPlaying,
-                      );
-                    },
+                    itemBuilder: (_, int i) => _buildTrackTile(
+                      items[i],
+                      currentId: currentId,
+                      isPlaying: isPlaying,
+                    ),
                   );
                 }
 
                 return ListView.separated(
-                  padding: const EdgeInsets.fromLTRB(14, 4, 14, 12),
+                  padding: const EdgeInsets.fromLTRB(16, 4, 16, 16),
                   itemCount: items.length,
                   separatorBuilder: (_, __) => const SizedBox(height: 8),
-                  itemBuilder: (BuildContext context, int index) {
-                    return _buildTrackTile(
-                      items[index],
-                      currentId: currentId,
-                      isPlaying: isPlaying,
-                    );
-                  },
+                  itemBuilder: (_, int i) => _buildTrackTile(
+                    items[i],
+                    currentId: currentId,
+                    isPlaying: isPlaying,
+                  ),
                 );
               },
             );
@@ -886,6 +909,13 @@ class _MediaItemGridOrList extends StatelessWidget {
     final bool isLive = item.extras?['isLive'] == true;
     final bool fav = userStore.isFavorite(item.id);
 
+    final Color cardBg = isSelected
+        ? (isDark ? const Color(0xFF0E2942) : const Color(0xFFECFDF5))
+        : (isDark ? const Color(0xFF11192B) : Colors.white);
+    final Color borderColor = isSelected
+        ? const Color(0xFF16A34A)
+        : (isDark ? const Color(0xFF1E293B) : const Color(0xFFE5E7EB));
+
     return InkWell(
       borderRadius: BorderRadius.circular(14),
       onTap: () {
@@ -903,16 +933,9 @@ class _MediaItemGridOrList extends StatelessWidget {
         duration: const Duration(milliseconds: 160),
         padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
         decoration: BoxDecoration(
-          color: isSelected
-              ? const Color(0xFF0E2942)
-              : const Color(0xFF11192B),
+          color: cardBg,
           borderRadius: BorderRadius.circular(14),
-          border: Border.all(
-            color: isSelected
-                ? const Color(0xFF38BDF8)
-                : const Color(0xFF1E293B),
-            width: isSelected ? 1.5 : 1,
-          ),
+          border: Border.all(color: borderColor, width: isSelected ? 1.5 : 1),
         ),
         child: Row(
           children: <Widget>[
@@ -920,12 +943,11 @@ class _MediaItemGridOrList extends StatelessWidget {
               width: 42,
               height: 42,
               decoration: BoxDecoration(
-                gradient: isSelected
-                    ? const LinearGradient(
-                        colors: <Color>[Color(0xFF0284C7), Color(0xFF38BDF8)],
-                      )
-                    : null,
-                color: isSelected ? null : const Color(0xFF1A253D),
+                color: isSelected
+                    ? const Color(0xFF16A34A)
+                    : (isDark
+                        ? const Color(0xFF1A253D)
+                        : const Color(0xFFF1F5F9)),
                 borderRadius: BorderRadius.circular(12),
               ),
               child: Icon(
@@ -933,7 +955,7 @@ class _MediaItemGridOrList extends StatelessWidget {
                     ? Icons.equalizer_rounded
                     : (isLive ? Icons.radio_rounded : Icons.music_note_rounded),
                 size: 20,
-                color: isSelected ? Colors.white : const Color(0xFF38BDF8),
+                color: isSelected ? Colors.white : const Color(0xFF16A34A),
               ),
             ),
             const SizedBox(width: 10),
@@ -955,7 +977,10 @@ class _MediaItemGridOrList extends StatelessWidget {
                     item.artist ?? item.album ?? '',
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
-                    style: const TextStyle(fontSize: 11, color: Colors.white60),
+                    style: TextStyle(
+                      fontSize: 11,
+                      color: isDark ? Colors.white60 : Colors.black54,
+                    ),
                   ),
                 ],
               ),
@@ -964,10 +989,10 @@ class _MediaItemGridOrList extends StatelessWidget {
               Container(
                 padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
                 decoration: BoxDecoration(
-                  color: Colors.redAccent.withValues(alpha: 0.18),
+                  color: Colors.redAccent.withValues(alpha: 0.14),
                   borderRadius: BorderRadius.circular(6),
                   border: Border.all(
-                    color: Colors.redAccent.withValues(alpha: 0.8),
+                    color: Colors.redAccent.withValues(alpha: 0.7),
                   ),
                 ),
                 child: const Text(
@@ -983,7 +1008,9 @@ class _MediaItemGridOrList extends StatelessWidget {
               iconSize: 20,
               icon: Icon(
                 fav ? Icons.favorite_rounded : Icons.favorite_border_rounded,
-                color: fav ? Colors.pinkAccent : Colors.white38,
+                color: fav
+                    ? Colors.pinkAccent
+                    : (isDark ? Colors.white38 : Colors.black38),
               ),
               onPressed: () => userStore.toggleFavorite(item),
             ),
@@ -998,10 +1025,12 @@ class _MiniPlayerBar extends StatelessWidget {
   const _MiniPlayerBar({
     required this.audioHandler,
     required this.userStore,
+    required this.isDark,
   });
 
   final GoCarAudioHandler audioHandler;
   final UserMediaStore userStore;
+  final bool isDark;
 
   @override
   Widget build(BuildContext context) {
@@ -1022,211 +1051,87 @@ class _MiniPlayerBar extends StatelessWidget {
                 state?.processingState == AudioProcessingState.loading ||
                     state?.processingState == AudioProcessingState.buffering;
 
-            return InkWell(
-              onTap: () => _openFullPlayer(context),
-              child: Container(
-                height: 58,
-                decoration: const BoxDecoration(
-                  color: Color(0xFF0E1729),
-                  border: Border(top: BorderSide(color: Color(0xFF1E293B))),
+            return Container(
+              height: 58,
+              decoration: BoxDecoration(
+                color: isDark ? const Color(0xFF0E1729) : const Color(0xFFF8FAFC),
+                border: Border(
+                  top: BorderSide(
+                    color: isDark
+                        ? const Color(0xFF1E293B)
+                        : const Color(0xFFE5E7EB),
+                  ),
                 ),
-                padding: const EdgeInsets.symmetric(horizontal: 14),
-                child: Row(
-                  children: <Widget>[
-                    const Icon(
-                      Icons.graphic_eq_rounded,
-                      color: Color(0xFF38BDF8),
-                    ),
-                    const SizedBox(width: 10),
-                    Expanded(
-                      child: Column(
-                        mainAxisAlignment: MainAxisAlignment.center,
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: <Widget>[
-                          Text(
-                            item.title,
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                            style: const TextStyle(
-                              fontSize: 13,
-                              fontWeight: FontWeight.w700,
-                            ),
+              ),
+              padding: const EdgeInsets.symmetric(horizontal: 14),
+              child: Row(
+                children: <Widget>[
+                  const Icon(
+                    Icons.graphic_eq_rounded,
+                    color: Color(0xFF16A34A),
+                  ),
+                  const SizedBox(width: 10),
+                  Expanded(
+                    child: Column(
+                      mainAxisAlignment: MainAxisAlignment.center,
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: <Widget>[
+                        Text(
+                          item.title,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: const TextStyle(
+                            fontSize: 13,
+                            fontWeight: FontWeight.w700,
                           ),
-                          Text(
-                            item.artist ?? item.album ?? '',
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                            style: const TextStyle(
-                              fontSize: 11,
-                              color: Colors.white60,
-                            ),
+                        ),
+                        Text(
+                          item.artist ?? item.album ?? '',
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(
+                            fontSize: 11,
+                            color: isDark ? Colors.white60 : Colors.black54,
                           ),
-                        ],
-                      ),
-                    ),
-                    IconButton(
-                      iconSize: 24,
-                      icon: const Icon(Icons.skip_previous_rounded),
-                      onPressed: audioHandler.skipToPrevious,
-                    ),
-                    if (loading)
-                      const Padding(
-                        padding: EdgeInsets.all(8),
-                        child: SizedBox(
-                          width: 22,
-                          height: 22,
-                          child: CircularProgressIndicator(strokeWidth: 2),
                         ),
-                      )
-                    else
-                      IconButton(
-                        iconSize: 34,
-                        icon: Icon(
-                          playing
-                              ? Icons.pause_circle_filled_rounded
-                              : Icons.play_circle_filled_rounded,
-                          color: const Color(0xFF38BDF8),
-                        ),
-                        onPressed:
-                            playing ? audioHandler.pause : audioHandler.play,
-                      ),
-                    IconButton(
-                      iconSize: 24,
-                      icon: const Icon(Icons.skip_next_rounded),
-                      onPressed: audioHandler.skipToNext,
+                      ],
                     ),
-                  ],
-                ),
+                  ),
+                  IconButton(
+                    iconSize: 24,
+                    icon: const Icon(Icons.skip_previous_rounded),
+                    onPressed: audioHandler.skipToPrevious,
+                  ),
+                  if (loading)
+                    const Padding(
+                      padding: EdgeInsets.all(8),
+                      child: SizedBox(
+                        width: 22,
+                        height: 22,
+                        child: CircularProgressIndicator(strokeWidth: 2),
+                      ),
+                    )
+                  else
+                    IconButton(
+                      iconSize: 34,
+                      icon: Icon(
+                        playing
+                            ? Icons.pause_circle_filled_rounded
+                            : Icons.play_circle_filled_rounded,
+                        color: const Color(0xFF16A34A),
+                      ),
+                      onPressed:
+                          playing ? audioHandler.pause : audioHandler.play,
+                    ),
+                  IconButton(
+                    iconSize: 24,
+                    icon: const Icon(Icons.skip_next_rounded),
+                    onPressed: audioHandler.skipToNext,
+                  ),
+                ],
               ),
             );
           },
-        );
-      },
-    );
-  }
-
-  void _openFullPlayer(BuildContext context) {
-    showModalBottomSheet<void>(
-      context: context,
-      isScrollControlled: true,
-      backgroundColor: const Color(0xFF0E1627),
-      showDragHandle: true,
-      builder: (_) => _FullNowPlayingSheet(
-        audioHandler: audioHandler,
-        userStore: userStore,
-      ),
-    );
-  }
-}
-
-class _FullNowPlayingSheet extends StatelessWidget {
-  const _FullNowPlayingSheet({
-    required this.audioHandler,
-    required this.userStore,
-  });
-
-  final GoCarAudioHandler audioHandler;
-  final UserMediaStore userStore;
-
-  @override
-  Widget build(BuildContext context) {
-    return StreamBuilder<MediaItem?>(
-      stream: audioHandler.mediaItem,
-      builder: (BuildContext context, AsyncSnapshot<MediaItem?> itemSnap) {
-        final MediaItem? item = itemSnap.data;
-        if (item == null) {
-          return const SizedBox.shrink();
-        }
-        final bool isLive = item.extras?['isLive'] == true;
-
-        return Padding(
-          padding: const EdgeInsets.fromLTRB(24, 6, 24, 28),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: <Widget>[
-              Text(
-                item.title,
-                textAlign: TextAlign.center,
-                style: const TextStyle(
-                  fontSize: 18,
-                  fontWeight: FontWeight.bold,
-                ),
-              ),
-              const SizedBox(height: 4),
-              Text(
-                item.artist ?? item.album ?? '',
-                textAlign: TextAlign.center,
-                style: const TextStyle(color: Colors.white60),
-              ),
-              const SizedBox(height: 14),
-              if (!isLive)
-                StreamBuilder<PositionData>(
-                  stream: audioHandler.positionDataStream,
-                  builder: (
-                    BuildContext context,
-                    AsyncSnapshot<PositionData> snap,
-                  ) {
-                    final PositionData data = snap.data ??
-                        const PositionData(
-                          position: Duration.zero,
-                          bufferedPosition: Duration.zero,
-                          duration: Duration.zero,
-                        );
-                    final double maxMs = data.duration.inMilliseconds
-                        .toDouble()
-                        .clamp(1, double.infinity);
-                    final double posMs = data.position.inMilliseconds
-                        .toDouble()
-                        .clamp(0, maxMs);
-
-                    return Slider(
-                      value: posMs,
-                      max: maxMs,
-                      activeColor: const Color(0xFF38BDF8),
-                      onChanged: (double value) {
-                        audioHandler.seek(
-                          Duration(milliseconds: value.round()),
-                        );
-                      },
-                    );
-                  },
-                ),
-              StreamBuilder<PlaybackState>(
-                stream: audioHandler.playbackState,
-                builder: (_, AsyncSnapshot<PlaybackState> stateSnap) {
-                  final bool playing = stateSnap.data?.playing ?? false;
-                  return Row(
-                    mainAxisAlignment: MainAxisAlignment.center,
-                    children: <Widget>[
-                      IconButton(
-                        iconSize: 32,
-                        icon: const Icon(Icons.skip_previous_rounded),
-                        onPressed: audioHandler.skipToPrevious,
-                      ),
-                      const SizedBox(width: 10),
-                      IconButton(
-                        iconSize: 60,
-                        icon: Icon(
-                          playing
-                              ? Icons.pause_circle_filled_rounded
-                              : Icons.play_circle_filled_rounded,
-                          color: const Color(0xFF38BDF8),
-                        ),
-                        onPressed:
-                            playing ? audioHandler.pause : audioHandler.play,
-                      ),
-                      const SizedBox(width: 10),
-                      IconButton(
-                        iconSize: 32,
-                        icon: const Icon(Icons.skip_next_rounded),
-                        onPressed: audioHandler.skipToNext,
-                      ),
-                    ],
-                  );
-                },
-              ),
-            ],
-          ),
         );
       },
     );

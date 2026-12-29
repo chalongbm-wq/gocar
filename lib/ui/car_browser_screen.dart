@@ -1,27 +1,80 @@
+import 'dart:convert';
+
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+import 'package:url_launcher/url_launcher.dart';
 import 'package:webview_flutter/webview_flutter.dart';
 
 import '../services/driving_state_service.dart';
 
-class _QuickBookmark {
-  const _QuickBookmark({
+class _PopularSite {
+  const _PopularSite({
     required this.title,
-    required this.subtitle,
     required this.url,
-    required this.icon,
-    required this.gradient,
+    required this.badgeText,
+    required this.bgColor,
+    required this.fgColor,
+    this.icon,
   });
 
   final String title;
-  final String subtitle;
   final String url;
-  final IconData icon;
-  final List<Color> gradient;
+  final String badgeText;
+  final Color bgColor;
+  final Color fgColor;
+  final IconData? icon;
 }
 
-/// Car-optimized Browser with edge-to-edge Fullscreen Cinema mode,
-/// sleek compact toolbar, large Quick Bookmarks, and Driver speed safety lockout.
+class _VisitedSite {
+  const _VisitedSite({
+    required this.title,
+    required this.url,
+  });
+
+  final String title;
+  final String url;
+
+  Map<String, dynamic> toJson() => <String, dynamic>{
+        'title': title,
+        'url': url,
+      };
+
+  static _VisitedSite? fromJson(Map<String, dynamic> json) {
+    final String url = (json['url'] as String? ?? '').trim();
+    if (url.isEmpty) {
+      return null;
+    }
+    final String title = (json['title'] as String? ?? '').trim();
+    return _VisitedSite(title: title.isNotEmpty ? title : url, url: url);
+  }
+}
+
+class _BrowserTab {
+  _BrowserTab({
+    required this.id,
+    this.title = 'New Tab',
+    this.url = '',
+    this.showingHome = true,
+  });
+
+  final String id;
+  String title;
+  String url;
+  bool showingHome;
+  bool canGoBack = false;
+  bool canGoForward = false;
+  int loadingProgress = 0;
+  bool needsExternalAuthHint = false;
+  WebViewController? controller;
+}
+
+/// Clean iOS-style Car Browser with:
+/// - Crisp light/dark adaptive design matching modern iOS Browser layout
+/// - Multi-tab switcher + Recently Visited persistence
+/// - 4-column Popular Sites grid (Google, YouTube, Netflix, Viu, iQIYI, WeTV, etc.)
+/// - Official SFSafariViewController / Chrome Custom Tabs handoff for Google/Gmail login
+/// - Driver Mode speed safety shield
 class CarBrowserScreen extends StatefulWidget {
   const CarBrowserScreen({
     super.key,
@@ -60,63 +113,160 @@ class CarBrowserScreen extends StatefulWidget {
     );
   }
 
+  /// Detects Google OAuth / Gmail sign-in hosts that require official Safari / Chrome Custom Tabs.
+  static bool isGoogleAuthUrl(String url) {
+    final Uri? uri = Uri.tryParse(url);
+    final String host = (uri?.host ?? '').toLowerCase();
+    return host == 'accounts.google.com' ||
+        host.endsWith('.accounts.google.com') ||
+        host == 'mail.google.com';
+  }
+
   @override
   State<CarBrowserScreen> createState() => _CarBrowserScreenState();
 }
 
 class _CarBrowserScreenState extends State<CarBrowserScreen> {
-  static const List<_QuickBookmark> _bookmarks = <_QuickBookmark>[
-    _QuickBookmark(
-      title: 'YouTube',
-      subtitle: 'วิดีโอและมิวสิกวิดีโอ',
-      url: 'https://m.youtube.com',
-      icon: Icons.play_circle_filled_rounded,
-      gradient: <Color>[Color(0xFFDC2626), Color(0xFFF97316)],
-    ),
-    _QuickBookmark(
-      title: 'Google ค้นหา',
-      subtitle: 'ค้นหาข้อมูลและสถานที่',
+  static const String _recentsPrefsKey = 'gocar_browser_recents_v1';
+
+  static const List<_PopularSite> _popularSites = <_PopularSite>[
+    _PopularSite(
+      title: 'Google',
       url: 'https://www.google.com',
-      icon: Icons.search_rounded,
-      gradient: <Color>[Color(0xFF0284C7), Color(0xFF38BDF8)],
+      badgeText: 'G',
+      bgColor: Color(0xFFFFFFFF),
+      fgColor: Color(0xFF4285F4),
     ),
-    _QuickBookmark(
-      title: 'PlugShare EV',
-      subtitle: 'แผนที่จุดชาร์จ EV',
+    _PopularSite(
+      title: 'YouTube',
+      url: 'https://m.youtube.com',
+      badgeText: '',
+      bgColor: Color(0xFFFF0000),
+      fgColor: Colors.white,
+      icon: Icons.play_arrow_rounded,
+    ),
+    _PopularSite(
+      title: 'Netflix',
+      url: 'https://www.netflix.com',
+      badgeText: 'N',
+      bgColor: Color(0xFF141414),
+      fgColor: Color(0xFFE50914),
+    ),
+    _PopularSite(
+      title: 'Viu',
+      url: 'https://www.viu.com',
+      badgeText: '',
+      bgColor: Color(0xFFFFC107),
+      fgColor: Colors.white,
+      icon: Icons.chevron_right_rounded,
+    ),
+    _PopularSite(
+      title: 'iQIYI',
+      url: 'https://www.iq.com',
+      badgeText: 'iQIYI',
+      bgColor: Color(0xFF00CC4C),
+      fgColor: Colors.white,
+    ),
+    _PopularSite(
+      title: 'WeTV',
+      url: 'https://wetv.vip',
+      badgeText: 'WeTV',
+      bgColor: Color(0xFFFF7A00),
+      fgColor: Colors.white,
+    ),
+    _PopularSite(
+      title: 'Prime Video',
+      url: 'https://www.primevideo.com',
+      badgeText: 'prime',
+      bgColor: Color(0xFF00A8E1),
+      fgColor: Colors.white,
+    ),
+    _PopularSite(
+      title: 'Disney+',
+      url: 'https://www.disneyplus.com',
+      badgeText: 'Disney+',
+      bgColor: Color(0xFF0B2545),
+      fgColor: Color(0xFF67E8F9),
+    ),
+    _PopularSite(
+      title: 'Max',
+      url: 'https://www.max.com',
+      badgeText: 'MAX',
+      bgColor: Color(0xFF0F172A),
+      fgColor: Colors.white,
+    ),
+    _PopularSite(
+      title: 'TikTok',
+      url: 'https://www.tiktok.com',
+      badgeText: '',
+      bgColor: Color(0xFF000000),
+      fgColor: Color(0xFF25F4EE),
+      icon: Icons.music_note_rounded,
+    ),
+    _PopularSite(
+      title: 'Instagram',
+      url: 'https://www.instagram.com',
+      badgeText: '',
+      bgColor: Color(0xFFE1306C),
+      fgColor: Colors.white,
+      icon: Icons.camera_alt_rounded,
+    ),
+    _PopularSite(
+      title: 'Apple TV',
+      url: 'https://tv.apple.com',
+      badgeText: 'tv',
+      bgColor: Color(0xFF1C1C1E),
+      fgColor: Colors.white,
+    ),
+    _PopularSite(
+      title: 'YT Music',
+      url: 'https://music.youtube.com',
+      badgeText: '',
+      bgColor: Color(0xFFFF0033),
+      fgColor: Colors.white,
+      icon: Icons.play_circle_outline_rounded,
+    ),
+    _PopularSite(
+      title: 'Spotify',
+      url: 'https://open.spotify.com',
+      badgeText: '',
+      bgColor: Color(0xFF1DB954),
+      fgColor: Colors.white,
+      icon: Icons.graphic_eq_rounded,
+    ),
+    _PopularSite(
+      title: 'TuneIn',
+      url: 'https://tunein.com',
+      badgeText: 'TI',
+      bgColor: Color(0xFF1C203C),
+      fgColor: Colors.white,
+    ),
+    _PopularSite(
+      title: 'PlugShare',
       url: 'https://www.plugshare.com',
+      badgeText: '',
+      bgColor: Color(0xFF059669),
+      fgColor: Colors.white,
       icon: Icons.ev_station_rounded,
-      gradient: <Color>[Color(0xFF059669), Color(0xFF34D399)],
-    ),
-    _QuickBookmark(
-      title: 'ข่าว Thai PBS',
-      subtitle: 'ข่าวสารและจราจร',
-      url: 'https://www.thaipbs.or.th',
-      icon: Icons.newspaper_rounded,
-      gradient: <Color>[Color(0xFFD97706), Color(0xFFFBBF24)],
-    ),
-    _QuickBookmark(
-      title: 'พยากรณ์อากาศ',
-      subtitle: 'กรมอุตุนิยมวิทยา',
-      url: 'https://www.tmd.go.th',
-      icon: Icons.cloud_rounded,
-      gradient: <Color>[Color(0xFF2563EB), Color(0xFF60A5FA)],
-    ),
-    _QuickBookmark(
-      title: 'Wikipedia ไทย',
-      subtitle: 'สารานุกรมความรู้',
-      url: 'https://th.wikipedia.org',
-      icon: Icons.menu_book_rounded,
-      gradient: <Color>[Color(0xFF7C3AED), Color(0xFFA78BFA)],
     ),
   ];
 
   final TextEditingController _urlController = TextEditingController();
-  WebViewController? _webController;
+  final List<_BrowserTab> _tabs = <_BrowserTab>[
+    _BrowserTab(id: 'tab_1', title: 'Browser'),
+  ];
+  int _activeTabIndex = 0;
+  List<_VisitedSite> _recentlyVisited = const <_VisitedSite>[
+    _VisitedSite(title: 'YouTube', url: 'https://m.youtube.com'),
+  ];
 
-  bool _showingHome = true;
-  bool _canGoBack = false;
-  bool _canGoForward = false;
-  int _loadingProgress = 0;
+  _BrowserTab get _activeTab => _tabs[_activeTabIndex];
+
+  @override
+  void initState() {
+    super.initState();
+    _loadRecentlyVisited();
+  }
 
   @override
   void dispose() {
@@ -124,79 +274,320 @@ class _CarBrowserScreenState extends State<CarBrowserScreen> {
     super.dispose();
   }
 
-  WebViewController _ensureController() {
-    if (_webController != null) {
-      return _webController!;
+  Future<void> _loadRecentlyVisited() async {
+    try {
+      final SharedPreferences prefs = await SharedPreferences.getInstance();
+      final String? raw = prefs.getString(_recentsPrefsKey);
+      if (raw == null || raw.isEmpty) {
+        return;
+      }
+      final List<dynamic> decoded = jsonDecode(raw) as List<dynamic>;
+      final List<_VisitedSite> parsed = decoded
+          .whereType<Map<String, dynamic>>()
+          .map(_VisitedSite.fromJson)
+          .whereType<_VisitedSite>()
+          .toList();
+      if (parsed.isNotEmpty && mounted) {
+        setState(() => _recentlyVisited = parsed);
+      }
+    } catch (_) {
+      // Keep default recently visited item.
+    }
+  }
+
+  Future<void> _recordVisited(String title, String url) async {
+    final List<_VisitedSite> next = List<_VisitedSite>.from(_recentlyVisited)
+      ..removeWhere((_VisitedSite e) => e.url == url)
+      ..insert(0, _VisitedSite(title: title, url: url));
+    if (next.length > 8) {
+      next.removeRange(8, next.length);
+    }
+    if (mounted) {
+      setState(() => _recentlyVisited = next);
+    }
+    try {
+      final SharedPreferences prefs = await SharedPreferences.getInstance();
+      await prefs.setString(
+        _recentsPrefsKey,
+        jsonEncode(next.map((_VisitedSite e) => e.toJson()).toList()),
+      );
+    } catch (_) {}
+  }
+
+  WebViewController _ensureTabController(_BrowserTab tab) {
+    if (tab.controller != null) {
+      return tab.controller!;
     }
     final WebViewController controller = WebViewController()
       ..setJavaScriptMode(JavaScriptMode.unrestricted)
-      ..setBackgroundColor(const Color(0xFF070B14))
       ..setNavigationDelegate(
         NavigationDelegate(
           onProgress: (int progress) {
-            if (mounted) {
-              setState(() => _loadingProgress = progress);
+            if (mounted && identical(tab, _activeTab)) {
+              setState(() => tab.loadingProgress = progress);
             }
           },
-          onPageFinished: (String url) async {
-            final bool back = await _webController?.canGoBack() ?? false;
-            final bool fwd = await _webController?.canGoForward() ?? false;
+          onPageStarted: (String url) {
             if (!mounted) {
               return;
             }
             setState(() {
-              _urlController.text = url;
-              _canGoBack = back;
-              _canGoForward = fwd;
-              _loadingProgress = 100;
+              tab.url = url;
+              tab.needsExternalAuthHint =
+                  CarBrowserScreen.isGoogleAuthUrl(url);
+              if (identical(tab, _activeTab)) {
+                _urlController.text = url;
+              }
+            });
+          },
+          onPageFinished: (String url) async {
+            final bool back = await tab.controller?.canGoBack() ?? false;
+            final bool fwd = await tab.controller?.canGoForward() ?? false;
+            final String? pageTitle = await tab.controller?.getTitle();
+            if (!mounted) {
+              return;
+            }
+            setState(() {
+              tab.url = url;
+              tab.title = (pageTitle != null && pageTitle.trim().isNotEmpty)
+                  ? pageTitle.trim()
+                  : (Uri.tryParse(url)?.host ?? 'Web');
+              tab.canGoBack = back;
+              tab.canGoForward = fwd;
+              tab.loadingProgress = 100;
+              tab.needsExternalAuthHint =
+                  CarBrowserScreen.isGoogleAuthUrl(url);
+              if (identical(tab, _activeTab)) {
+                _urlController.text = url;
+              }
             });
           },
         ),
       );
-    _webController = controller;
+    tab.controller = controller;
     return controller;
   }
 
-  Future<void> _navigateTo(String rawInput) async {
+  Future<void> _navigateTo(String rawInput, {String? friendlyTitle}) async {
     final Uri target = CarBrowserScreen.normalizeInputToUri(rawInput);
-    final WebViewController controller = _ensureController();
+    final String targetUrl = target.toString();
+
+    // If user directly opens Gmail / Google Accounts, open in official
+    // SFSafariViewController (iOS) / Chrome Custom Tabs (Android) so Google Sign-In works!
+    if (CarBrowserScreen.isGoogleAuthUrl(targetUrl)) {
+      await _openInOfficialSafariOrChrome(target);
+      return;
+    }
+
+    final _BrowserTab tab = _activeTab;
+    final WebViewController controller = _ensureTabController(tab);
+    final String title = friendlyTitle ?? target.host.replaceFirst('www.', '');
+
     setState(() {
-      _showingHome = false;
-      _loadingProgress = 10;
-      _urlController.text = target.toString();
+      tab.showingHome = false;
+      tab.url = targetUrl;
+      tab.title = title;
+      tab.loadingProgress = 10;
+      tab.needsExternalAuthHint = false;
+      _urlController.text = targetUrl;
     });
+
+    _recordVisited(title, targetUrl);
     await controller.loadRequest(target);
+  }
+
+  /// Opens [uri] inside official iOS `SFSafariViewController` / Android Chrome Custom Tabs.
+  /// Required by Google OAuth policy for Gmail / Google Account login.
+  Future<void> _openInOfficialSafariOrChrome(Uri uri) async {
+    final bool launched = await launchUrl(
+      uri,
+      mode: LaunchMode.inAppBrowserView,
+    );
+    if (!launched && mounted) {
+      await launchUrl(uri, mode: LaunchMode.externalApplication);
+    }
+  }
+
+  void _openNewTab() {
+    setState(() {
+      _tabs.add(
+        _BrowserTab(
+          id: 'tab_${DateTime.now().millisecondsSinceEpoch}',
+          title: 'New Tab',
+        ),
+      );
+      _activeTabIndex = _tabs.length - 1;
+      _urlController.clear();
+    });
+  }
+
+  void _switchToTab(int index) {
+    if (index < 0 || index >= _tabs.length) {
+      return;
+    }
+    setState(() {
+      _activeTabIndex = index;
+      _urlController.text = _activeTab.showingHome ? '' : _activeTab.url;
+    });
+  }
+
+  void _closeTab(int index) {
+    if (_tabs.length <= 1) {
+      setState(() {
+        _activeTab.showingHome = true;
+        _activeTab.url = '';
+        _activeTab.title = 'Browser';
+        _activeTab.needsExternalAuthHint = false;
+        _urlController.clear();
+      });
+      return;
+    }
+    setState(() {
+      _tabs.removeAt(index);
+      if (_activeTabIndex >= _tabs.length) {
+        _activeTabIndex = _tabs.length - 1;
+      }
+      _urlController.text = _activeTab.showingHome ? '' : _activeTab.url;
+    });
+  }
+
+  Future<void> _openTabsSheet() async {
+    final bool isDark = Theme.of(context).brightness == Brightness.dark;
+    await showModalBottomSheet<void>(
+      context: context,
+      showDragHandle: true,
+      backgroundColor: isDark ? const Color(0xFF11192B) : Colors.white,
+      builder: (BuildContext ctx) {
+        return StatefulBuilder(
+          builder: (BuildContext context, StateSetter setSheetState) {
+            return Padding(
+              padding: const EdgeInsets.fromLTRB(18, 0, 18, 24),
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: <Widget>[
+                  Row(
+                    children: <Widget>[
+                      Text(
+                        'แท็บที่เปิดอยู่ (${_tabs.length})',
+                        style: const TextStyle(
+                          fontSize: 17,
+                          fontWeight: FontWeight.bold,
+                        ),
+                      ),
+                      const Spacer(),
+                      FilledButton.icon(
+                        onPressed: () {
+                          _openNewTab();
+                          Navigator.of(ctx).pop();
+                        },
+                        icon: const Icon(Icons.add_rounded, size: 18),
+                        label: const Text('เปิดแท็บใหม่'),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 12),
+                  for (int i = 0; i < _tabs.length; i++)
+                    ListTile(
+                      selected: i == _activeTabIndex,
+                      shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(14),
+                      ),
+                      leading: Icon(
+                        _tabs[i].showingHome
+                            ? Icons.home_rounded
+                            : Icons.public_rounded,
+                        color: i == _activeTabIndex
+                            ? const Color(0xFF16A34A)
+                            : null,
+                      ),
+                      title: Text(
+                        _tabs[i].showingHome ? 'หน้าหลัก Browser' : _tabs[i].title,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                      ),
+                      subtitle: _tabs[i].url.isNotEmpty
+                          ? Text(
+                              _tabs[i].url,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: const TextStyle(fontSize: 11),
+                            )
+                          : null,
+                      trailing: IconButton(
+                        icon: const Icon(Icons.close_rounded, size: 18),
+                        onPressed: () {
+                          _closeTab(i);
+                          setSheetState(() {});
+                        },
+                      ),
+                      onTap: () {
+                        _switchToTab(i);
+                        Navigator.of(ctx).pop();
+                      },
+                    ),
+                ],
+              ),
+            );
+          },
+        );
+      },
+    );
+  }
+
+  _PopularSite? _findPopularSiteByUrl(String url) {
+    final String lower = url.toLowerCase();
+    for (final _PopularSite s in _popularSites) {
+      final String host =
+          Uri.tryParse(s.url)?.host.replaceFirst('www.', '').replaceFirst('m.', '') ?? '';
+      if (host.isNotEmpty && lower.contains(host)) {
+        return s;
+      }
+    }
+    return null;
   }
 
   @override
   Widget build(BuildContext context) {
+    final bool isDark = Theme.of(context).brightness == Brightness.dark;
+
     return ValueListenableBuilder<DrivingTelemetry>(
       valueListenable: widget.drivingStateService.telemetry,
       builder: (BuildContext context, DrivingTelemetry telemetry, _) {
         final bool allowed = telemetry.shouldShowVideo;
+        final _BrowserTab tab = _activeTab;
 
         return Stack(
           children: <Widget>[
-            Column(
-              children: <Widget>[
-                if (!widget.isFullscreen) _buildSlimToolbar(allowed),
-                if (!_showingHome &&
-                    _loadingProgress > 0 &&
-                    _loadingProgress < 100)
-                  LinearProgressIndicator(
-                    value: _loadingProgress / 100.0,
-                    minHeight: 2.5,
-                    color: const Color(0xFF38BDF8),
-                    backgroundColor: Colors.white10,
+            Container(
+              color: isDark ? const Color(0xFF070B14) : Colors.white,
+              child: Column(
+                children: <Widget>[
+                  if (!widget.isFullscreen && !tab.showingHome)
+                    _buildWebActiveToolbar(tab, allowed, isDark),
+                  if (!tab.showingHome &&
+                      tab.loadingProgress > 0 &&
+                      tab.loadingProgress < 100)
+                    LinearProgressIndicator(
+                      value: tab.loadingProgress / 100.0,
+                      minHeight: 2.5,
+                      color: const Color(0xFF16A34A),
+                      backgroundColor: Colors.black12,
+                    ),
+                  // Helpful official Safari/Chrome login banner whenever Google Auth is hit!
+                  if (!tab.showingHome && tab.needsExternalAuthHint)
+                    _buildGoogleAuthSafariBanner(tab),
+                  Expanded(
+                    child: tab.showingHome
+                        ? _buildIosStyleBrowserHome(isDark, allowed)
+                        : (tab.controller != null
+                            ? WebViewWidget(
+                                key: ValueKey<String>(tab.id),
+                                controller: tab.controller!,
+                              )
+                            : const SizedBox.shrink()),
                   ),
-                Expanded(
-                  child: _showingHome
-                      ? _buildQuickLaunchHome()
-                      : (_webController != null
-                          ? WebViewWidget(controller: _webController!)
-                          : const SizedBox.shrink()),
-                ),
-              ],
+                ],
+              ),
             ),
             if (widget.isFullscreen && allowed)
               Positioned(
@@ -208,12 +599,12 @@ class _CarBrowserScreenState extends State<CarBrowserScreen> {
                   child: Row(
                     mainAxisSize: MainAxisSize.min,
                     children: <Widget>[
-                      if (_canGoBack)
+                      if (tab.canGoBack)
                         IconButton(
                           tooltip: 'ย้อนกลับ',
                           icon: const Icon(Icons.arrow_back_ios_new_rounded,
                               size: 16, color: Colors.white),
-                          onPressed: () => _webController?.goBack(),
+                          onPressed: () => tab.controller?.goBack(),
                         ),
                       IconButton(
                         tooltip: 'ออกจากเต็มจอ',
@@ -232,43 +623,270 @@ class _CarBrowserScreenState extends State<CarBrowserScreen> {
     );
   }
 
-  Widget _buildSlimToolbar(bool allowed) {
+  /// Matches the user's reference screenshot: crisp white iOS Browser home screen
+  /// with large "Browser" header, top-right [☰ | tab-count] pill, soft search bar,
+  /// "Recently Visited" row, and 4-column "Popular Sites" squircle icon grid!
+  Widget _buildIosStyleBrowserHome(bool isDark, bool allowed) {
+    final Color textColor = isDark ? Colors.white : const Color(0xFF0F172A);
+    final Color pillBg =
+        isDark ? const Color(0xFF151F33) : const Color(0xFFF2F2F7);
+    final Color hintColor =
+        isDark ? Colors.white38 : const Color(0xFF9CA3AF);
+
+    return LayoutBuilder(
+      builder: (BuildContext context, BoxConstraints constraints) {
+        final int columns = constraints.maxWidth >= 700 ? 6 : 4;
+
+        return ListView(
+          padding: const EdgeInsets.fromLTRB(18, 12, 18, 100),
+          children: <Widget>[
+            // Top Header: "Browser" + [ ☰ | tabCount ] pill
+            Row(
+              children: <Widget>[
+                Text(
+                  'Browser',
+                  style: TextStyle(
+                    fontSize: 32,
+                    fontWeight: FontWeight.w800,
+                    letterSpacing: -0.6,
+                    color: textColor,
+                  ),
+                ),
+                const Spacer(),
+                Container(
+                  height: 40,
+                  padding: const EdgeInsets.symmetric(horizontal: 6),
+                  decoration: BoxDecoration(
+                    color: pillBg,
+                    borderRadius: BorderRadius.circular(22),
+                  ),
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: <Widget>[
+                      IconButton(
+                        padding: EdgeInsets.zero,
+                        constraints:
+                            const BoxConstraints(minWidth: 36, minHeight: 36),
+                        tooltip: 'ตั้งค่าโหมดขับขี่ / เปิด Safari',
+                        icon: Icon(Icons.menu_rounded,
+                            size: 20, color: textColor),
+                        onPressed: () {
+                          _showBrowserMenu(context);
+                        },
+                      ),
+                      InkWell(
+                        borderRadius: BorderRadius.circular(10),
+                        onTap: _openTabsSheet,
+                        child: Container(
+                          width: 24,
+                          height: 24,
+                          margin: const EdgeInsets.symmetric(horizontal: 6),
+                          alignment: Alignment.center,
+                          decoration: BoxDecoration(
+                            borderRadius: BorderRadius.circular(6),
+                            border: Border.all(color: textColor, width: 1.8),
+                          ),
+                          child: Text(
+                            '${_tabs.length}',
+                            style: TextStyle(
+                              fontSize: 12,
+                              fontWeight: FontWeight.w800,
+                              color: textColor,
+                            ),
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ],
+            ),
+            const SizedBox(height: 14),
+
+            // Soft Pill Search Bar ("Search or enter website")
+            Container(
+              height: 46,
+              decoration: BoxDecoration(
+                color: pillBg,
+                borderRadius: BorderRadius.circular(23),
+              ),
+              child: TextField(
+                controller: _urlController,
+                enabled: allowed,
+                textInputAction: TextInputAction.go,
+                onSubmitted: (String value) => _navigateTo(value),
+                style: TextStyle(fontSize: 15, color: textColor),
+                decoration: InputDecoration(
+                  hintText: 'Search or enter website',
+                  hintStyle: TextStyle(color: hintColor, fontSize: 15),
+                  prefixIcon: Icon(Icons.search_rounded, color: hintColor),
+                  border: InputBorder.none,
+                  contentPadding: const EdgeInsets.symmetric(vertical: 12),
+                ),
+              ),
+            ),
+
+            // Recently Visited section
+            if (_recentlyVisited.isNotEmpty) ...<Widget>[
+              const SizedBox(height: 22),
+              Text(
+                'Recently Visited',
+                style: TextStyle(
+                  fontSize: 19,
+                  fontWeight: FontWeight.w700,
+                  color: textColor,
+                ),
+              ),
+              const SizedBox(height: 12),
+              SizedBox(
+                height: 96,
+                child: ListView.separated(
+                  scrollDirection: Axis.horizontal,
+                  itemCount: _recentlyVisited.length,
+                  separatorBuilder: (_, __) => const SizedBox(width: 14),
+                  itemBuilder: (BuildContext context, int i) {
+                    final _VisitedSite visited = _recentlyVisited[i];
+                    final _PopularSite? matched =
+                        _findPopularSiteByUrl(visited.url);
+                    return SizedBox(
+                      width: 72,
+                      child: _SiteIconTile(
+                        title: visited.title,
+                        isDark: isDark,
+                        badge: matched != null
+                            ? _buildBrandGlyph(matched)
+                            : Container(
+                                width: 42,
+                                height: 42,
+                                decoration: BoxDecoration(
+                                  color: const Color(0xFF0284C7),
+                                  borderRadius: BorderRadius.circular(11),
+                                ),
+                                child: const Icon(
+                                  Icons.public_rounded,
+                                  color: Colors.white,
+                                  size: 22,
+                                ),
+                              ),
+                        onTap: () => _navigateTo(
+                          visited.url,
+                          friendlyTitle: visited.title,
+                        ),
+                      ),
+                    );
+                  },
+                ),
+              ),
+            ],
+
+            // Popular Sites 4-column grid
+            const SizedBox(height: 18),
+            Text(
+              'Popular Sites',
+              style: TextStyle(
+                fontSize: 19,
+                fontWeight: FontWeight.w700,
+                color: textColor,
+              ),
+            ),
+            const SizedBox(height: 14),
+            GridView.builder(
+              shrinkWrap: true,
+              physics: const NeverScrollableScrollPhysics(),
+              itemCount: _popularSites.length,
+              gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
+                crossAxisCount: columns,
+                crossAxisSpacing: 12,
+                mainAxisSpacing: 16,
+                childAspectRatio: 0.78,
+              ),
+              itemBuilder: (BuildContext context, int i) {
+                final _PopularSite site = _popularSites[i];
+                return _SiteIconTile(
+                  title: site.title,
+                  isDark: isDark,
+                  badge: _buildBrandGlyph(site),
+                  onTap: () => _navigateTo(
+                    site.url,
+                    friendlyTitle: site.title,
+                  ),
+                );
+              },
+            ),
+          ],
+        );
+      },
+    );
+  }
+
+  Widget _buildBrandGlyph(_PopularSite site) {
     return Container(
-      height: 48,
-      padding: const EdgeInsets.symmetric(horizontal: 8),
-      decoration: const BoxDecoration(
-        color: Color(0xFF0A101F),
-        border: Border(bottom: BorderSide(color: Color(0xFF1E293B))),
+      width: 44,
+      height: 44,
+      alignment: Alignment.center,
+      decoration: BoxDecoration(
+        color: site.bgColor,
+        borderRadius: BorderRadius.circular(12),
+        border: site.bgColor == const Color(0xFFFFFFFF)
+            ? Border.all(color: const Color(0xFFE5E7EB))
+            : null,
+      ),
+      child: site.icon != null
+          ? Icon(site.icon, color: site.fgColor, size: 26)
+          : Text(
+              site.badgeText,
+              maxLines: 1,
+              style: TextStyle(
+                color: site.fgColor,
+                fontWeight: FontWeight.w900,
+                fontSize: site.badgeText.length > 3 ? 10 : 18,
+                letterSpacing: -0.4,
+              ),
+            ),
+    );
+  }
+
+  Widget _buildWebActiveToolbar(_BrowserTab tab, bool allowed, bool isDark) {
+    final Color barBg = isDark ? const Color(0xFF0A101F) : Colors.white;
+    final Color borderColor =
+        isDark ? const Color(0xFF1E293B) : const Color(0xFFE5E7EB);
+    final Color inputBg =
+        isDark ? const Color(0xFF131D31) : const Color(0xFFF2F2F7);
+    final Color iconColor = isDark ? Colors.white : const Color(0xFF111827);
+
+    return Container(
+      height: 50,
+      padding: const EdgeInsets.symmetric(horizontal: 6),
+      decoration: BoxDecoration(
+        color: barBg,
+        border: Border(bottom: BorderSide(color: borderColor)),
       ),
       child: Row(
         children: <Widget>[
-          _SlimBtn(
-            icon: Icons.home_rounded,
-            active: _showingHome,
+          IconButton(
+            padding: EdgeInsets.zero,
+            constraints: const BoxConstraints(minWidth: 36, minHeight: 36),
+            tooltip: 'หน้าหลัก',
+            icon: Icon(Icons.home_rounded, size: 20, color: iconColor),
             onPressed: () {
               setState(() {
-                _showingHome = true;
+                tab.showingHome = true;
+                tab.needsExternalAuthHint = false;
                 _urlController.clear();
               });
             },
           ),
-          _SlimBtn(
-            icon: Icons.arrow_back_ios_new_rounded,
-            onPressed: (!_showingHome && _canGoBack)
-                ? () => _webController?.goBack()
-                : null,
+          IconButton(
+            padding: EdgeInsets.zero,
+            constraints: const BoxConstraints(minWidth: 34, minHeight: 34),
+            tooltip: 'ย้อนกลับ',
+            icon: Icon(
+              Icons.arrow_back_ios_new_rounded,
+              size: 17,
+              color: tab.canGoBack ? iconColor : iconColor.withValues(alpha: 0.25),
+            ),
+            onPressed: tab.canGoBack ? () => tab.controller?.goBack() : null,
           ),
-          _SlimBtn(
-            icon: Icons.arrow_forward_ios_rounded,
-            onPressed: (!_showingHome && _canGoForward)
-                ? () => _webController?.goForward()
-                : null,
-          ),
-          _SlimBtn(
-            icon: Icons.refresh_rounded,
-            onPressed: !_showingHome ? () => _webController?.reload() : null,
-          ),
-          const SizedBox(width: 6),
           Expanded(
             child: SizedBox(
               height: 36,
@@ -276,125 +894,163 @@ class _CarBrowserScreenState extends State<CarBrowserScreen> {
                 controller: _urlController,
                 enabled: allowed,
                 textInputAction: TextInputAction.go,
-                onSubmitted: _navigateTo,
-                style: const TextStyle(fontSize: 13),
+                onSubmitted: (String value) => _navigateTo(value),
+                style: TextStyle(fontSize: 13, color: iconColor),
                 decoration: InputDecoration(
-                  hintText: 'พิมพ์ URL หรือค้นหา Google...',
-                  hintStyle: const TextStyle(color: Colors.white38, fontSize: 13),
-                  prefixIcon: const Icon(
-                    Icons.public_rounded,
-                    size: 16,
-                    color: Color(0xFF38BDF8),
-                  ),
-                  suffixIcon: _urlController.text.isNotEmpty
-                      ? IconButton(
-                          padding: EdgeInsets.zero,
-                          icon: const Icon(Icons.close_rounded, size: 16),
-                          onPressed: () {
-                            _urlController.clear();
-                            setState(() {});
-                          },
-                        )
-                      : null,
+                  hintText: 'Search or enter website',
                   filled: true,
-                  fillColor: const Color(0xFF131D31),
-                  contentPadding: const EdgeInsets.symmetric(horizontal: 10),
+                  fillColor: inputBg,
+                  contentPadding: const EdgeInsets.symmetric(horizontal: 12),
                   border: OutlineInputBorder(
                     borderRadius: BorderRadius.circular(18),
-                    borderSide: const BorderSide(color: Color(0xFF1E293B)),
-                  ),
-                  enabledBorder: OutlineInputBorder(
-                    borderRadius: BorderRadius.circular(18),
-                    borderSide: const BorderSide(color: Color(0xFF1E293B)),
+                    borderSide: BorderSide.none,
                   ),
                 ),
               ),
             ),
           ),
-          if (!_showingHome && widget.onToggleFullscreen != null) ...<Widget>[
-            const SizedBox(width: 4),
-            _SlimBtn(
-              icon: Icons.fullscreen_rounded,
-              active: true,
+          IconButton(
+            padding: EdgeInsets.zero,
+            constraints: const BoxConstraints(minWidth: 36, minHeight: 36),
+            tooltip: 'เปิดใน Safari / Chrome (สำหรับล็อกอิน Gmail / Google)',
+            icon: const Icon(
+              Icons.open_in_browser_rounded,
+              size: 20,
+              color: Color(0xFF0284C7),
+            ),
+            onPressed: () {
+              final Uri uri = CarBrowserScreen.normalizeInputToUri(
+                tab.url.isNotEmpty ? tab.url : _urlController.text,
+              );
+              _openInOfficialSafariOrChrome(uri);
+            },
+          ),
+          InkWell(
+            borderRadius: BorderRadius.circular(8),
+            onTap: _openTabsSheet,
+            child: Container(
+              width: 24,
+              height: 24,
+              margin: const EdgeInsets.symmetric(horizontal: 4),
+              alignment: Alignment.center,
+              decoration: BoxDecoration(
+                borderRadius: BorderRadius.circular(6),
+                border: Border.all(color: iconColor, width: 1.6),
+              ),
+              child: Text(
+                '${_tabs.length}',
+                style: TextStyle(
+                  fontSize: 11,
+                  fontWeight: FontWeight.w800,
+                  color: iconColor,
+                ),
+              ),
+            ),
+          ),
+          if (widget.onToggleFullscreen != null)
+            IconButton(
+              padding: EdgeInsets.zero,
+              constraints: const BoxConstraints(minWidth: 34, minHeight: 34),
+              tooltip: 'เต็มจอ',
+              icon: Icon(Icons.fullscreen_rounded, size: 20, color: iconColor),
               onPressed: widget.onToggleFullscreen,
             ),
-          ],
         ],
       ),
     );
   }
 
-  Widget _buildQuickLaunchHome() {
-    return LayoutBuilder(
-      builder: (BuildContext context, BoxConstraints constraints) {
-        final int columns = constraints.maxWidth >= 520 ? 3 : 2;
-        return GridView.builder(
-          padding: const EdgeInsets.all(14),
-          itemCount: _bookmarks.length,
-          gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
-            crossAxisCount: columns,
-            crossAxisSpacing: 12,
-            mainAxisSpacing: 12,
-            childAspectRatio: constraints.maxWidth >= 520 ? 1.85 : 1.5,
-          ),
-          itemBuilder: (BuildContext context, int index) {
-            final _QuickBookmark item = _bookmarks[index];
-            return InkWell(
-              borderRadius: BorderRadius.circular(18),
-              onTap: () => _navigateTo(item.url),
-              child: Container(
-                padding: const EdgeInsets.all(14),
-                decoration: BoxDecoration(
-                  gradient: LinearGradient(
-                    colors: <Color>[
-                      const Color(0xFF11192B),
-                      item.gradient.first.withValues(alpha: 0.14),
-                    ],
-                    begin: Alignment.topLeft,
-                    end: Alignment.bottomRight,
-                  ),
-                  borderRadius: BorderRadius.circular(18),
-                  border: Border.all(
-                    color: item.gradient.first.withValues(alpha: 0.35),
-                  ),
-                ),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  mainAxisAlignment: MainAxisAlignment.center,
-                  children: <Widget>[
-                    Container(
-                      width: 38,
-                      height: 38,
-                      decoration: BoxDecoration(
-                        gradient: LinearGradient(colors: item.gradient),
-                        borderRadius: BorderRadius.circular(12),
-                      ),
-                      child: Icon(item.icon, color: Colors.white, size: 22),
-                    ),
-                    const Spacer(),
-                    Text(
-                      item.title,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: const TextStyle(
-                        fontSize: 14,
-                        fontWeight: FontWeight.w700,
-                      ),
-                    ),
-                    Text(
-                      item.subtitle,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: const TextStyle(
-                        fontSize: 11,
-                        color: Colors.white60,
-                      ),
-                    ),
-                  ],
-                ),
+  Widget _buildGoogleAuthSafariBanner(_BrowserTab tab) {
+    return Container(
+      width: double.infinity,
+      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+      color: const Color(0xFF0284C7),
+      child: Row(
+        children: <Widget>[
+          const Icon(Icons.lock_open_rounded, color: Colors.white, size: 18),
+          const SizedBox(width: 8),
+          const Expanded(
+            child: Text(
+              'Google บล็อกการล็อกอินใน WebView — แตะปุ่มด้านขวาเพื่อเปิดด้วย Safari / Chrome',
+              style: TextStyle(
+                color: Colors.white,
+                fontSize: 12,
+                fontWeight: FontWeight.w600,
               ),
-            );
-          },
+            ),
+          ),
+          const SizedBox(width: 6),
+          FilledButton(
+            style: FilledButton.styleFrom(
+              backgroundColor: Colors.white,
+              foregroundColor: const Color(0xFF0284C7),
+              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+              minimumSize: const Size(0, 32),
+            ),
+            onPressed: () {
+              final Uri uri = CarBrowserScreen.normalizeInputToUri(
+                tab.url.isNotEmpty ? tab.url : 'https://accounts.google.com',
+              );
+              _openInOfficialSafariOrChrome(uri);
+            },
+            child: const Text(
+              'เปิด Safari',
+              style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  void _showBrowserMenu(BuildContext context) {
+    final bool isDark = Theme.of(context).brightness == Brightness.dark;
+    showModalBottomSheet<void>(
+      context: context,
+      showDragHandle: true,
+      backgroundColor: isDark ? const Color(0xFF11192B) : Colors.white,
+      builder: (BuildContext ctx) {
+        return Padding(
+          padding: const EdgeInsets.fromLTRB(16, 0, 16, 24),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: <Widget>[
+              ListTile(
+                leading: const Icon(Icons.mail_rounded, color: Color(0xFFEA4335)),
+                title: const Text('เปิด Gmail / ล็อกอิน Google ใน Safari'),
+                subtitle: const Text(
+                  'ใช้ Safari ในแอพ (SFSafariViewController) เพื่อผ่านการยืนยันตัวตนของ Google',
+                ),
+                onTap: () {
+                  Navigator.of(ctx).pop();
+                  _openInOfficialSafariOrChrome(
+                    Uri.parse('https://mail.google.com'),
+                  );
+                },
+              ),
+              ListTile(
+                leading:
+                    const Icon(Icons.play_circle_fill_rounded, color: Colors.red),
+                title: const Text('เปิด YouTube (แบบล็อกอินได้) ใน Safari'),
+                subtitle: const Text('ใช้บัญชี Google ที่ล็อกอินใน Safari ได้ทันที'),
+                onTap: () {
+                  Navigator.of(ctx).pop();
+                  _openInOfficialSafariOrChrome(
+                    Uri.parse('https://m.youtube.com'),
+                  );
+                },
+              ),
+              if (widget.onOpenControlSheet != null)
+                ListTile(
+                  leading: const Icon(Icons.tune_rounded),
+                  title: const Text('ตั้งค่าโหมดผู้ขับขี่ / ผู้โดยสาร'),
+                  onTap: () {
+                    Navigator.of(ctx).pop();
+                    widget.onOpenControlSheet!();
+                  },
+                ),
+            ],
+          ),
         );
       },
     );
@@ -429,7 +1085,11 @@ class _CarBrowserScreenState extends State<CarBrowserScreen> {
               const Text(
                 'ล็อกเบราว์เซอร์อัตโนมัติขณะขับขี่',
                 textAlign: TextAlign.center,
-                style: TextStyle(fontSize: 17, fontWeight: FontWeight.bold),
+                style: TextStyle(
+                  fontSize: 17,
+                  fontWeight: FontWeight.bold,
+                  color: Colors.white,
+                ),
               ),
               const SizedBox(height: 6),
               Text(
@@ -471,29 +1131,64 @@ class _CarBrowserScreenState extends State<CarBrowserScreen> {
   }
 }
 
-class _SlimBtn extends StatelessWidget {
-  const _SlimBtn({
-    required this.icon,
-    required this.onPressed,
-    this.active = false,
+class _SiteIconTile extends StatelessWidget {
+  const _SiteIconTile({
+    required this.title,
+    required this.badge,
+    required this.isDark,
+    required this.onTap,
   });
 
-  final IconData icon;
-  final VoidCallback? onPressed;
-  final bool active;
+  final String title;
+  final Widget badge;
+  final bool isDark;
+  final VoidCallback onTap;
 
   @override
   Widget build(BuildContext context) {
-    return IconButton(
-      padding: EdgeInsets.zero,
-      constraints: const BoxConstraints(minWidth: 36, minHeight: 36),
-      onPressed: onPressed,
-      icon: Icon(
-        icon,
-        size: 18,
-        color: active
-            ? const Color(0xFF38BDF8)
-            : (onPressed != null ? Colors.white : Colors.white24),
+    return InkWell(
+      borderRadius: BorderRadius.circular(18),
+      onTap: onTap,
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: <Widget>[
+          Container(
+            width: 66,
+            height: 66,
+            alignment: Alignment.center,
+            decoration: BoxDecoration(
+              color: isDark ? const Color(0xFF151F33) : Colors.white,
+              borderRadius: BorderRadius.circular(18),
+              border: Border.all(
+                color: isDark
+                    ? const Color(0xFF26334D)
+                    : const Color(0xFFEDEDEF),
+              ),
+              boxShadow: isDark
+                  ? null
+                  : <BoxShadow>[
+                      BoxShadow(
+                        color: Colors.black.withValues(alpha: 0.05),
+                        blurRadius: 10,
+                        offset: const Offset(0, 3),
+                      ),
+                    ],
+            ),
+            child: badge,
+          ),
+          const SizedBox(height: 6),
+          Text(
+            title,
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            textAlign: TextAlign.center,
+            style: TextStyle(
+              fontSize: 12,
+              fontWeight: FontWeight.w500,
+              color: isDark ? Colors.white70 : const Color(0xFF1F2937),
+            ),
+          ),
+        ],
       ),
     );
   }

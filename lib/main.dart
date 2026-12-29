@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:audio_service/audio_service.dart';
 import 'package:flutter/material.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
 import 'models/media_catalog.dart';
 import 'services/carplay_bridge.dart';
@@ -18,18 +19,33 @@ late final PublicEvStationRepository _evRepository;
 late final DrivingStateService _drivingStateService;
 late final GoCarAudioHandler _audioHandler;
 late final CarPlayBridge _carPlayBridge;
+late final ValueNotifier<ThemeMode> _themeModeNotifier;
+
+const String _themePrefsKey = 'gocar_theme_mode_v1';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
 
+  final SharedPreferences prefs = await SharedPreferences.getInstance();
+  final String savedTheme = prefs.getString(_themePrefsKey) ?? 'light';
+  _themeModeNotifier = ValueNotifier<ThemeMode>(
+    savedTheme == 'dark' ? ThemeMode.dark : ThemeMode.light,
+  );
+  _themeModeNotifier.addListener(() {
+    prefs.setString(
+      _themePrefsKey,
+      _themeModeNotifier.value == ThemeMode.dark ? 'dark' : 'light',
+    );
+  });
+
   _userStore = UserMediaStore();
-  await _userStore.load();
+  await _userStore.load(prefs);
   GoCarCatalog.attachUserStore(_userStore);
 
   _radioRepository = RadioBrowserRepository();
   _evRepository = PublicEvStationRepository();
   _drivingStateService = DrivingStateService();
-  await _drivingStateService.initialize();
+  await _drivingStateService.initialize(prefs);
 
   _audioHandler = await AudioService.init<GoCarAudioHandler>(
     builder: () => GoCarAudioHandler(
@@ -65,6 +81,7 @@ Future<void> main() async {
       userStore: _userStore,
       evRepository: _evRepository,
       drivingStateService: _drivingStateService,
+      themeModeNotifier: _themeModeNotifier,
     ),
   );
 }
@@ -77,6 +94,7 @@ class GoCarApp extends StatelessWidget {
     required this.userStore,
     required this.evRepository,
     required this.drivingStateService,
+    required this.themeModeNotifier,
   });
 
   final GoCarAudioHandler audioHandler;
@@ -84,50 +102,74 @@ class GoCarApp extends StatelessWidget {
   final UserMediaStore userStore;
   final EvStationDataSource evRepository;
   final DrivingStateService drivingStateService;
+  final ValueNotifier<ThemeMode> themeModeNotifier;
 
   @override
   Widget build(BuildContext context) {
-    return MaterialApp(
-      title: 'GoCar',
-      debugShowCheckedModeBanner: false,
-      theme: ThemeData(
-        useMaterial3: true,
-        brightness: Brightness.dark,
-        scaffoldBackgroundColor: const Color(0xFF070B14),
-        colorScheme: const ColorScheme.dark(
-          primary: Color(0xFF38BDF8),
-          secondary: Color(0xFF34D399),
-          surface: Color(0xFF11192B),
-        ),
-        cardTheme: CardThemeData(
-          color: const Color(0xFF11192B),
-          elevation: 0,
-          shape: RoundedRectangleBorder(
-            borderRadius: BorderRadius.circular(18),
-            side: const BorderSide(color: Color(0xFF1E293B)),
+    return ValueListenableBuilder<ThemeMode>(
+      valueListenable: themeModeNotifier,
+      builder: (_, ThemeMode mode, __) {
+        return MaterialApp(
+          title: 'GoCar',
+          debugShowCheckedModeBanner: false,
+          themeMode: mode,
+          theme: ThemeData(
+            useMaterial3: true,
+            brightness: Brightness.light,
+            scaffoldBackgroundColor: Colors.white,
+            colorScheme: const ColorScheme.light(
+              primary: Color(0xFF16A34A),
+              secondary: Color(0xFF0284C7),
+              surface: Color(0xFFF8FAFC),
+            ),
+            cardTheme: CardThemeData(
+              color: Colors.white,
+              elevation: 0,
+              shape: RoundedRectangleBorder(
+                borderRadius: BorderRadius.circular(18),
+                side: const BorderSide(color: Color(0xFFE5E7EB)),
+              ),
+            ),
+            appBarTheme: const AppBarTheme(
+              backgroundColor: Colors.white,
+              foregroundColor: Color(0xFF0F172A),
+              elevation: 0,
+              surfaceTintColor: Colors.transparent,
+            ),
           ),
-        ),
-        appBarTheme: const AppBarTheme(
-          backgroundColor: Color(0xFF0B1120),
-          elevation: 0,
-          surfaceTintColor: Colors.transparent,
-        ),
-        chipTheme: ChipThemeData(
-          backgroundColor: const Color(0xFF151F33),
-          selectedColor: const Color(0xFF0284C7),
-          side: const BorderSide(color: Color(0xFF1E293B)),
-          shape: RoundedRectangleBorder(
-            borderRadius: BorderRadius.circular(12),
+          darkTheme: ThemeData(
+            useMaterial3: true,
+            brightness: Brightness.dark,
+            scaffoldBackgroundColor: const Color(0xFF070B14),
+            colorScheme: const ColorScheme.dark(
+              primary: Color(0xFF38BDF8),
+              secondary: Color(0xFF34D399),
+              surface: Color(0xFF11192B),
+            ),
+            cardTheme: CardThemeData(
+              color: const Color(0xFF11192B),
+              elevation: 0,
+              shape: RoundedRectangleBorder(
+                borderRadius: BorderRadius.circular(18),
+                side: const BorderSide(color: Color(0xFF1E293B)),
+              ),
+            ),
+            appBarTheme: const AppBarTheme(
+              backgroundColor: Color(0xFF0B1120),
+              elevation: 0,
+              surfaceTintColor: Colors.transparent,
+            ),
           ),
-        ),
-      ),
-      home: HomeScreen(
-        audioHandler: audioHandler,
-        carPlayBridge: carPlayBridge,
-        userStore: userStore,
-        evRepository: evRepository,
-        drivingStateService: drivingStateService,
-      ),
+          home: HomeScreen(
+            audioHandler: audioHandler,
+            carPlayBridge: carPlayBridge,
+            userStore: userStore,
+            evRepository: evRepository,
+            drivingStateService: drivingStateService,
+            themeModeNotifier: themeModeNotifier,
+          ),
+        );
+      },
     );
   }
 }

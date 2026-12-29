@@ -203,6 +203,18 @@ void main() {
         CarBrowserScreen.normalizeInputToUri('สถานีชาร์จ EV ใกล้ฉัน').toString(),
         contains('https://www.google.com/search?q='),
       );
+      expect(
+        CarBrowserScreen.isGoogleAuthUrl('https://accounts.google.com/signin'),
+        isTrue,
+      );
+      expect(
+        CarBrowserScreen.isGoogleAuthUrl('https://mail.google.com/mail'),
+        isTrue,
+      );
+      expect(
+        CarBrowserScreen.isGoogleAuthUrl('https://m.youtube.com'),
+        isFalse,
+      );
     });
   });
 
