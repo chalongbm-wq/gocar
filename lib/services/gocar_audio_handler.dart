@@ -41,6 +41,7 @@ class GoCarAudioHandler extends BaseAudioHandler
 
   int _currentQueueIndex = -1;
   bool _resumeAfterInterruption = false;
+  bool _audioSessionConfigured = false;
 
   /// Stream of live playback position data for the Flutter UI slider.
   Stream<PositionData> get positionDataStream =>
@@ -55,54 +56,47 @@ class GoCarAudioHandler extends BaseAudioHandler
         ),
       );
 
-  Future<void> _init() async {
+  Future<void> _ensureAudioSessionReady() async {
     final AudioSession session = await AudioSession.instance;
-    await session.configure(
-      AudioSessionConfiguration(
-        avAudioSessionCategory: AVAudioSessionCategory.playback,
-        avAudioSessionCategoryOptions:
-            AVAudioSessionCategoryOptions.allowBluetooth |
-                AVAudioSessionCategoryOptions.allowBluetoothA2dp |
-                AVAudioSessionCategoryOptions.mixWithOthers,
-        avAudioSessionMode: AVAudioSessionMode.defaultMode,
-        androidAudioAttributes: const AndroidAudioAttributes(
-          contentType: AndroidAudioContentType.music,
-          usage: AndroidAudioUsage.media,
-        ),
-        androidAudioFocusGainType: AndroidAudioFocusGainType.gain,
-        androidWillPauseWhenDucked: false,
-      ),
-    );
+    if (!_audioSessionConfigured) {
+      await session.configure(const AudioSessionConfiguration.music());
+      _audioSessionConfigured = true;
 
-    session.interruptionEventStream.listen((AudioInterruptionEvent event) {
-      if (event.begin) {
-        switch (event.type) {
-          case AudioInterruptionType.duck:
-            _player.setVolume(0.25);
-          case AudioInterruptionType.pause:
-          case AudioInterruptionType.unknown:
-            _resumeAfterInterruption = _player.playing;
-            pause();
-        }
-      } else {
-        switch (event.type) {
-          case AudioInterruptionType.duck:
-            _player.setVolume(1.0);
-          case AudioInterruptionType.pause:
-            if (_resumeAfterInterruption) {
+      session.interruptionEventStream.listen((AudioInterruptionEvent event) {
+        if (event.begin) {
+          switch (event.type) {
+            case AudioInterruptionType.duck:
+              _player.setVolume(0.25);
+            case AudioInterruptionType.pause:
+            case AudioInterruptionType.unknown:
+              _resumeAfterInterruption = _player.playing;
+              pause();
+          }
+        } else {
+          switch (event.type) {
+            case AudioInterruptionType.duck:
+              _player.setVolume(1.0);
+            case AudioInterruptionType.pause:
+              if (_resumeAfterInterruption) {
+                _resumeAfterInterruption = false;
+                play();
+              }
+            case AudioInterruptionType.unknown:
               _resumeAfterInterruption = false;
-              play();
-            }
-          case AudioInterruptionType.unknown:
-            _resumeAfterInterruption = false;
+          }
         }
-      }
-    });
+      });
 
-    session.becomingNoisyEventStream.listen((_) {
-      pause();
-    });
+      session.becomingNoisyEventStream.listen((_) {
+        pause();
+      });
+    }
+    await session.setActive(true);
+  }
 
+  Future<void> _init() async {
+    // Do NOT grab AVAudioSession at startup so iOS WKWebView (YouTube) keeps
+    // clean, unmuted audio until the user explicitly starts Radio/Podcast playback.
     final List<MediaItem> initialQueue = GoCarCatalog.liveRadioNotifier.value;
     queue.add(initialQueue);
     if (initialQueue.isNotEmpty) {
@@ -256,11 +250,18 @@ class GoCarAudioHandler extends BaseAudioHandler
       await _loadAndPlayIndex(0);
       return;
     }
+    await _ensureAudioSessionReady();
     await _player.play();
   }
 
   @override
-  Future<void> pause() => _player.pause();
+  Future<void> pause() async {
+    await _player.pause();
+    if (_audioSessionConfigured) {
+      final AudioSession session = await AudioSession.instance;
+      await session.setActive(false);
+    }
+  }
 
   @override
   Future<void> seek(Duration position) => _player.seek(position);
@@ -337,6 +338,7 @@ class GoCarAudioHandler extends BaseAudioHandler
     unawaited(userStore.recordPlayed(item));
 
     try {
+      await _ensureAudioSessionReady();
       await _player.setAudioSource(AudioSource.uri(Uri.parse(url)));
       await _player.play();
     } catch (e) {

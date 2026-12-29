@@ -27,12 +27,12 @@ import UIKit
             let session = AVAudioSession.sharedInstance()
             try session.setCategory(
                 .playback,
-                mode: .default,
-                options: [.allowBluetooth, .allowBluetoothA2DP, .mixWithOthers]
+                mode: .moviePlayback,
+                options: [.allowBluetooth, .allowBluetoothA2DP]
             )
             try session.setActive(true)
         } catch {
-            // Non-fatal; audio_session plugin will retry when playback begins.
+            // Non-fatal; WKWebView / audio_session will activate when playback starts.
         }
     }
 

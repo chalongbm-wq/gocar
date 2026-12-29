@@ -355,6 +355,26 @@ class _CarBrowserScreenState extends State<CarBrowserScreen> {
               }
             });
           },
+          onUrlChange: (UrlChange change) async {
+            final String? nextUrl = change.url;
+            final bool back = await tab.controller?.canGoBack() ?? false;
+            final bool fwd = await tab.controller?.canGoForward() ?? false;
+            if (!mounted) {
+              return;
+            }
+            setState(() {
+              if (nextUrl != null && nextUrl.isNotEmpty) {
+                tab.url = nextUrl;
+                tab.needsExternalAuthHint =
+                    CarBrowserScreen.isGoogleAuthUrl(nextUrl);
+                if (identical(tab, _activeTab)) {
+                  _urlController.text = nextUrl;
+                }
+              }
+              tab.canGoBack = back;
+              tab.canGoForward = fwd;
+            });
+          },
           onPageFinished: (String url) async {
             final bool back = await tab.controller?.canGoBack() ?? false;
             final bool fwd = await tab.controller?.canGoForward() ?? false;
@@ -898,9 +918,25 @@ class _CarBrowserScreenState extends State<CarBrowserScreen> {
             icon: Icon(
               Icons.arrow_back_ios_new_rounded,
               size: 17,
-              color: tab.canGoBack ? iconColor : iconColor.withValues(alpha: 0.25),
+              color: iconColor,
             ),
-            onPressed: tab.canGoBack ? () => tab.controller?.goBack() : null,
+            onPressed: () async {
+              final bool canBack = await tab.controller?.canGoBack() ?? false;
+              if (canBack) {
+                await tab.controller?.goBack();
+                final bool stillCanBack =
+                    await tab.controller?.canGoBack() ?? false;
+                if (mounted) {
+                  setState(() => tab.canGoBack = stillCanBack);
+                }
+              } else if (mounted) {
+                setState(() {
+                  tab.showingHome = true;
+                  tab.needsExternalAuthHint = false;
+                  _urlController.clear();
+                });
+              }
+            },
           ),
           Expanded(
             child: SizedBox(

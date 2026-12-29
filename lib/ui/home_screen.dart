@@ -36,6 +36,10 @@ class HomeScreen extends StatefulWidget {
 }
 
 class _HomeScreenState extends State<HomeScreen> {
+  // GlobalKey preserves IndexedStack + CarBrowserScreen + live WKWebView state
+  // seamlessly across Portrait <-> Landscape rotation and Fullscreen toggles!
+  final GlobalKey _pagesStackKey = GlobalKey();
+
   // Default to index 1 (Browser) so opening on iPhone shows the clean iOS Browser screen right away!
   int _navIndex = 1;
   int _audioCategoryIndex = 0;
@@ -296,6 +300,7 @@ class _HomeScreenState extends State<HomeScreen> {
 
         // 0: Radio/Home, 1: Browser, 2: Video, 3: EV Map
         final Widget pages = IndexedStack(
+          key: _pagesStackKey,
           index: _navIndex,
           children: <Widget>[
             _buildAudioHub(isLandscapeCar, isDark),
