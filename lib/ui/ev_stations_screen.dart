@@ -468,21 +468,37 @@ class _EvStationsScreenState extends State<EvStationsScreen> {
   }
 
   Future<void> _openExternalMaps(EvStation station) async {
-    final Uri uri = Platform.isIOS
-        ? Uri.parse(
-            'https://maps.apple.com/?daddr=${station.latitude},${station.longitude}&dirflg=d',
-          )
-        : Uri.parse(
-            'google.navigation:q=${station.latitude},${station.longitude}',
-          );
+    if (Platform.isIOS) {
+      // Prefer real Google Maps app on iPhone first, then Apple Maps.
+      final Uri googleMapsApp = Uri.parse(
+        'comgooglemaps://?daddr=${station.latitude},${station.longitude}&directionsmode=driving',
+      );
+      if (await canLaunchUrl(googleMapsApp)) {
+        await launchUrl(googleMapsApp, mode: LaunchMode.externalApplication);
+        return;
+      }
+      final Uri appleMaps = Uri.parse(
+        'https://maps.apple.com/?daddr=${station.latitude},${station.longitude}&dirflg=d',
+      );
+      if (await canLaunchUrl(appleMaps)) {
+        await launchUrl(appleMaps, mode: LaunchMode.externalApplication);
+        return;
+      }
+    } else {
+      final Uri googleNav = Uri.parse(
+        'google.navigation:q=${station.latitude},${station.longitude}',
+      );
+      if (await canLaunchUrl(googleNav)) {
+        await launchUrl(googleNav, mode: LaunchMode.externalApplication);
+        return;
+      }
+    }
 
-    if (await canLaunchUrl(uri)) {
-      await launchUrl(uri, mode: LaunchMode.externalApplication);
-    } else if (mounted) {
+    if (mounted) {
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(
           content: Text(
-            'อุปกรณ์นี้ไม่มีแอพ Google Maps — ระบบแสดงเส้นทางนำทางบนแผนที่ GoCar ให้แล้วครับ',
+            'ไม่พบแอพ Google Maps / Apple Maps — ระบบแสดงเส้นทางนำทางบนแผนที่ GoCar ให้แล้วครับ',
           ),
         ),
       );
@@ -896,11 +912,12 @@ class _EvStationsScreenState extends State<EvStationsScreen> {
           Positioned(
             left: 12,
             right: 12,
-            bottom: 10,
+            bottom: 86,
             child: _SelectedStationFloatingCard(
               station: _selectedStation!,
               loadingRoute: _loadingRoute,
               onNavigate: () => _startInAppNavigation(_selectedStation!),
+              onOpenGoogleMaps: () => _openExternalMaps(_selectedStation!),
               onPrev: () => _cycleSelectedStation(-1),
               onNext: () => _cycleSelectedStation(1),
               onClose: () => setState(() => _selectedStation = null),
@@ -1304,6 +1321,7 @@ class _SelectedStationFloatingCard extends StatelessWidget {
     required this.station,
     required this.loadingRoute,
     required this.onNavigate,
+    required this.onOpenGoogleMaps,
     required this.onPrev,
     required this.onNext,
     required this.onClose,
@@ -1312,6 +1330,7 @@ class _SelectedStationFloatingCard extends StatelessWidget {
   final EvStation station;
   final bool loadingRoute;
   final VoidCallback onNavigate;
+  final VoidCallback onOpenGoogleMaps;
   final VoidCallback onPrev;
   final VoidCallback onNext;
   final VoidCallback onClose;
@@ -1323,123 +1342,150 @@ class _SelectedStationFloatingCard extends StatelessWidget {
         : const Color(0xFF10B981);
 
     return Container(
-      padding: const EdgeInsets.fromLTRB(12, 10, 12, 10),
+      padding: const EdgeInsets.fromLTRB(12, 10, 10, 10),
       decoration: BoxDecoration(
-        color: const Color(0xF20D1526),
+        color: const Color(0xF50D1526),
         borderRadius: BorderRadius.circular(18),
         border: Border.all(color: accent.withValues(alpha: 0.75), width: 1.5),
         boxShadow: <BoxShadow>[
           BoxShadow(
-            color: Colors.black.withValues(alpha: 0.5),
+            color: Colors.black.withValues(alpha: 0.45),
             blurRadius: 18,
           ),
         ],
       ),
-      child: Row(
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
         children: <Widget>[
-          IconButton(
-            padding: EdgeInsets.zero,
-            constraints: const BoxConstraints(minWidth: 32, minHeight: 32),
-            icon: const Icon(Icons.chevron_left_rounded),
-            onPressed: onPrev,
-          ),
-          Container(
-            width: 42,
-            height: 42,
-            decoration: BoxDecoration(
-              color: accent.withValues(alpha: 0.2),
-              borderRadius: BorderRadius.circular(12),
-            ),
-            child: Icon(
-              station.isFastCharger
-                  ? Icons.bolt_rounded
-                  : Icons.ev_station_rounded,
-              color: accent,
-              size: 24,
-            ),
-          ),
-          const SizedBox(width: 10),
-          Expanded(
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: <Widget>[
-                Row(
+          Row(
+            children: <Widget>[
+              IconButton(
+                padding: EdgeInsets.zero,
+                constraints: const BoxConstraints(minWidth: 28, minHeight: 28),
+                icon: const Icon(Icons.chevron_left_rounded, color: Colors.white),
+                onPressed: onPrev,
+              ),
+              Container(
+                width: 38,
+                height: 38,
+                decoration: BoxDecoration(
+                  color: accent.withValues(alpha: 0.2),
+                  borderRadius: BorderRadius.circular(10),
+                ),
+                child: Icon(
+                  station.isFastCharger
+                      ? Icons.bolt_rounded
+                      : Icons.ev_station_rounded,
+                  color: accent,
+                  size: 22,
+                ),
+              ),
+              const SizedBox(width: 8),
+              Expanded(
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.start,
                   children: <Widget>[
-                    Expanded(
-                      child: Text(
-                        station.name,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: const TextStyle(
-                          fontWeight: FontWeight.w700,
-                          fontSize: 14,
+                    Row(
+                      children: <Widget>[
+                        Expanded(
+                          child: Text(
+                            station.name,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: const TextStyle(
+                              fontWeight: FontWeight.w700,
+                              fontSize: 13,
+                              color: Colors.white,
+                            ),
+                          ),
                         ),
-                      ),
+                        if (station.distanceKm != null)
+                          Text(
+                            '${station.distanceKm!.toStringAsFixed(1)} กม.',
+                            style: const TextStyle(
+                              fontSize: 12,
+                              fontWeight: FontWeight.w700,
+                              color: Color(0xFF38BDF8),
+                            ),
+                          ),
+                      ],
                     ),
-                    if (station.distanceKm != null)
-                      Text(
-                        '${station.distanceKm!.toStringAsFixed(1)} กม.',
-                        style: const TextStyle(
-                          fontSize: 12,
-                          fontWeight: FontWeight.w700,
-                          color: Color(0xFF38BDF8),
+                    const SizedBox(height: 3),
+                    Wrap(
+                      spacing: 5,
+                      runSpacing: 3,
+                      crossAxisAlignment: WrapCrossAlignment.center,
+                      children: <Widget>[
+                        if (station.maxPowerKw != null)
+                          _MiniTag(
+                            label: '${station.maxPowerKw} kW',
+                            color: accent,
+                          ),
+                        for (final String conn in station.connectors)
+                          _MiniTag(
+                            label: conn,
+                            color: const Color(0xFF38BDF8),
+                          ),
+                        Text(
+                          station.operatorName,
+                          style: const TextStyle(
+                            fontSize: 11,
+                            color: Colors.white60,
+                          ),
                         ),
-                      ),
+                      ],
+                    ),
                   ],
                 ),
-                const SizedBox(height: 3),
-                Wrap(
-                  spacing: 6,
-                  runSpacing: 4,
-                  crossAxisAlignment: WrapCrossAlignment.center,
-                  children: <Widget>[
-                    if (station.maxPowerKw != null)
-                      _MiniTag(
-                        label: '${station.maxPowerKw} kW',
-                        color: accent,
-                      ),
-                    for (final String conn in station.connectors)
-                      _MiniTag(
-                        label: conn,
-                        color: const Color(0xFF38BDF8),
-                      ),
-                    Text(
-                      station.operatorName,
-                      style:
-                          const TextStyle(fontSize: 11, color: Colors.white60),
-                    ),
-                  ],
+              ),
+              IconButton(
+                padding: EdgeInsets.zero,
+                constraints: const BoxConstraints(minWidth: 28, minHeight: 28),
+                icon: const Icon(Icons.chevron_right_rounded, color: Colors.white),
+                onPressed: onNext,
+              ),
+              IconButton(
+                padding: EdgeInsets.zero,
+                constraints: const BoxConstraints(minWidth: 26, minHeight: 26),
+                icon: const Icon(
+                  Icons.close_rounded,
+                  size: 18,
+                  color: Colors.white54,
                 ),
-              ],
-            ),
+                onPressed: onClose,
+              ),
+            ],
           ),
-          const SizedBox(width: 8),
-          FilledButton.icon(
-            style: FilledButton.styleFrom(
-              backgroundColor: accent,
-              foregroundColor: Colors.white,
-              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
-            ),
-            onPressed: loadingRoute ? null : onNavigate,
-            icon: const Icon(Icons.navigation_rounded, size: 16),
-            label: const Text('นำทาง'),
-          ),
-          IconButton(
-            padding: EdgeInsets.zero,
-            constraints: const BoxConstraints(minWidth: 32, minHeight: 32),
-            icon: const Icon(Icons.chevron_right_rounded),
-            onPressed: onNext,
-          ),
-          IconButton(
-            padding: EdgeInsets.zero,
-            constraints: const BoxConstraints(minWidth: 28, minHeight: 28),
-            icon: const Icon(
-              Icons.close_rounded,
-              size: 18,
-              color: Colors.white54,
-            ),
-            onPressed: onClose,
+          const SizedBox(height: 8),
+          Row(
+            children: <Widget>[
+              Expanded(
+                child: FilledButton.icon(
+                  style: FilledButton.styleFrom(
+                    backgroundColor: accent,
+                    foregroundColor: Colors.white,
+                    padding: const EdgeInsets.symmetric(vertical: 8),
+                  ),
+                  onPressed: loadingRoute ? null : onNavigate,
+                  icon: const Icon(Icons.alt_route_rounded, size: 16),
+                  label: const Text('เส้นทางบนแผนที่'),
+                ),
+              ),
+              const SizedBox(width: 8),
+              Expanded(
+                child: FilledButton.icon(
+                  style: FilledButton.styleFrom(
+                    backgroundColor: const Color(0xFF2563EB),
+                    foregroundColor: Colors.white,
+                    padding: const EdgeInsets.symmetric(vertical: 8),
+                  ),
+                  onPressed: onOpenGoogleMaps,
+                  icon: const Icon(Icons.navigation_rounded, size: 16),
+                  label: const Text('Google Maps'),
+                ),
+              ),
+            ],
           ),
         ],
       ),

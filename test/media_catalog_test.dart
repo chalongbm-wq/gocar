@@ -101,11 +101,21 @@ void main() {
               'socket:type2_combo:output': '120 kW',
             },
           },
+          <String, dynamic>{
+            'type': 'way',
+            'id': 9002,
+            'center': <String, dynamic>{'lat': 13.7886, 'lon': 100.6745},
+            'tags': <String, dynamic>{
+              'name': 'PTT Way Polygon Station',
+              'operator': 'PTT PluZ',
+            },
+          },
         ],
       });
 
-      expect(parsed.length, 1);
+      expect(parsed.length, 2);
       expect(parsed.first.name, 'Central EV Hub');
+      expect(parsed[1].name, 'PTT Way Polygon Station');
       expect(parsed.first.isFastCharger, isTrue);
       expect(parsed.first.connectors, contains('CCS2'));
 

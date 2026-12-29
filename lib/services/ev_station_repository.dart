@@ -234,6 +234,117 @@ class PublicEvStationRepository implements EvStationDataSource {
       connectors: <String>['CCS2', 'Type 2'],
       maxPowerKw: 120,
     ),
+    // East Bangkok (Bueng Kum, Bang Kapi, Ramintra, Kaset-Nawamin, Lat Phrao, Ramkhamhaeng, Srinakarin)
+    EvStation(
+      id: 'ev_th_fashion_island',
+      name: 'EleXA EGAT — แฟชั่นไอส์แลนด์ รามอินทรา',
+      operatorName: 'EleXA by EGAT',
+      address: 'ถ.รามอินทรา คันนายาว กรุงเทพฯ',
+      latitude: 13.8255,
+      longitude: 100.6788,
+      connectors: <String>['CCS2', 'Type 2'],
+      maxPowerKw: 125,
+    ),
+    EvStation(
+      id: 'ev_th_themall_bangkapi',
+      name: 'PEA VOLTA — เดอะมอลล์ไลฟ์สโตร์ บางกะปิ',
+      operatorName: 'PEA VOLTA',
+      address: 'ถ.ลาดพร้าว บางกะปิ กรุงเทพฯ',
+      latitude: 13.7660,
+      longitude: 100.6431,
+      connectors: <String>['CCS2', 'Type 2'],
+      maxPowerKw: 120,
+    ),
+    EvStation(
+      id: 'ev_th_ptt_serithai',
+      name: 'PTT EV Station PluZ — เสรีไทย บึงกุ่ม',
+      operatorName: 'OR EV Station PluZ',
+      address: 'ถ.เสรีไทย บึงกุ่ม กรุงเทพฯ',
+      latitude: 13.7886,
+      longitude: 100.6745,
+      connectors: <String>['CCS2', 'Type 2'],
+      maxPowerKw: 120,
+    ),
+    EvStation(
+      id: 'ev_th_ptt_kaset_nawamin',
+      name: 'PTT EV Station PluZ — เกษตร-นวมินทร์',
+      operatorName: 'OR EV Station PluZ',
+      address: 'ถ.ประเสริฐมนูกิจ บึงกุ่ม กรุงเทพฯ',
+      latitude: 13.8240,
+      longitude: 100.6315,
+      connectors: <String>['CCS2', 'CHAdeMO', 'Type 2'],
+      maxPowerKw: 120,
+    ),
+    EvStation(
+      id: 'ev_th_eastville_evolt',
+      name: 'EVolt DC Fast — Central EastVille',
+      operatorName: 'EVolt',
+      address: 'ถ.ประดิษฐ์มนูธรรม ลาดพร้าว กรุงเทพฯ',
+      latitude: 13.8045,
+      longitude: 100.6137,
+      connectors: <String>['CCS2', 'Type 2'],
+      maxPowerKw: 120,
+    ),
+    EvStation(
+      id: 'ev_th_rever_ramkhamhaeng',
+      name: 'RÊVERSharger — รามคำแหง สะพานสูง',
+      operatorName: 'RÊVERSharger',
+      address: 'ถ.รามคำแหง สะพานสูง กรุงเทพฯ',
+      latitude: 13.7764,
+      longitude: 100.6849,
+      connectors: <String>['CCS2'],
+      maxPowerKw: 160,
+    ),
+    EvStation(
+      id: 'ev_th_altervim_ramintra',
+      name: 'Altervim Super Charge — โลตัส รามอินทรา',
+      operatorName: 'Altervim Super Charge',
+      address: 'ถ.ประดิษฐ์มนูธรรม ลาดพร้าว กรุงเทพฯ',
+      latitude: 13.8211,
+      longitude: 100.6258,
+      connectors: <String>['CCS2', 'Type 2'],
+      maxPowerKw: 150,
+    ),
+    EvStation(
+      id: 'ev_th_ptt_latphrao101',
+      name: 'PTT EV Station PluZ — ลาดพร้าว 101',
+      operatorName: 'OR EV Station PluZ',
+      address: 'ถ.ลาดพร้าว วังทองหลาง กรุงเทพฯ',
+      latitude: 13.7820,
+      longitude: 100.6292,
+      connectors: <String>['CCS2', 'Type 2'],
+      maxPowerKw: 120,
+    ),
+    EvStation(
+      id: 'ev_th_tesla_megabangna',
+      name: 'Tesla Supercharger — Mega Bangna',
+      operatorName: 'Tesla Supercharger',
+      address: 'ถ.บางนา-ตราด กม.8 สมุทรปราการ',
+      latitude: 13.6463,
+      longitude: 100.6801,
+      connectors: <String>['CCS2'],
+      maxPowerKw: 250,
+    ),
+    EvStation(
+      id: 'ev_th_pea_minburi',
+      name: 'PEA VOLTA — มีนบุรี สุวินทวงศ์',
+      operatorName: 'PEA VOLTA',
+      address: 'ถ.สุวินทวงศ์ มีนบุรี กรุงเทพฯ',
+      latitude: 13.8132,
+      longitude: 100.7308,
+      connectors: <String>['CCS2', 'Type 2'],
+      maxPowerKw: 120,
+    ),
+    EvStation(
+      id: 'ev_th_ptt_srinakarin',
+      name: 'PTT EV Station PluZ — ศรีนครินทร์ ซีคอนสแควร์',
+      operatorName: 'OR EV Station PluZ',
+      address: 'ถ.ศรีนครินทร์ ประเวศ กรุงเทพฯ',
+      latitude: 13.6941,
+      longitude: 100.6480,
+      connectors: <String>['CCS2', 'Type 2'],
+      maxPowerKw: 120,
+    ),
     // Pattaya / Chonburi
     EvStation(
       id: 'ev_th_pattaya_tesla',
@@ -465,36 +576,47 @@ class PublicEvStationRepository implements EvStationDataSource {
     required double longitude,
     required int radiusMeters,
   }) async {
-    try {
-      final String query =
-          '[out:json][timeout:8];node["amenity"="charging_station"]'
-          '(around:$radiusMeters,$latitude,$longitude);out 35;';
+    // Query nodes, ways, AND relations (nwr) so malls & fuel-station polygons are included!
+    final String query =
+        '[out:json][timeout:10];nwr["amenity"="charging_station"]'
+        '(around:$radiusMeters,$latitude,$longitude);out center 150;';
 
-      final Uri uri = Uri.https('overpass-api.de', '/api/interpreter');
-      final http.Response response = await _client
-          .post(
-            uri,
-            headers: const <String, String>{
-              'Content-Type': 'application/x-www-form-urlencoded',
-              'User-Agent': 'GoCarApp/1.3 (Flutter CarPlay/AndroidAuto)',
-            },
-            body: <String, String>{'data': query},
-          )
-          .timeout(const Duration(seconds: 10));
+    const List<String> mirrors = <String>[
+      'overpass-api.de',
+      'overpass.kumi.systems',
+      'z.overpass-api.de',
+    ];
 
-      if (response.statusCode != 200) {
-        return const <EvStation>[];
+    for (final String host in mirrors) {
+      try {
+        final Uri uri = Uri.https(host, '/api/interpreter');
+        final http.Response response = await _client
+            .post(
+              uri,
+              headers: const <String, String>{
+                'Content-Type': 'application/x-www-form-urlencoded',
+                'User-Agent': 'GoCarApp/1.3 (com.gocar.app)',
+              },
+              body: <String, String>{'data': query},
+            )
+            .timeout(const Duration(seconds: 12));
+
+        if (response.statusCode == 200) {
+          final Map<String, dynamic> decoded =
+              jsonDecode(response.body) as Map<String, dynamic>;
+          final List<EvStation> parsed = parseOverpassJson(decoded);
+          if (parsed.isNotEmpty) {
+            return parsed;
+          }
+        }
+      } catch (_) {
+        // Try next Overpass mirror.
       }
-
-      final Map<String, dynamic> decoded =
-          jsonDecode(response.body) as Map<String, dynamic>;
-      return parseOverpassJson(decoded);
-    } catch (_) {
-      return const <EvStation>[];
     }
+    return const <EvStation>[];
   }
 
-  /// Parses OpenStreetMap Overpass API JSON into [EvStation] records.
+  /// Parses OpenStreetMap Overpass API JSON (both `node` and `way`/`relation` center) into [EvStation].
   static List<EvStation> parseOverpassJson(Map<String, dynamic> payload) {
     final List<dynamic> elements =
         payload['elements'] as List<dynamic>? ?? const <dynamic>[];
@@ -504,8 +626,12 @@ class PublicEvStationRepository implements EvStationDataSource {
       if (el is! Map<String, dynamic>) {
         continue;
       }
-      final double? lat = (el['lat'] as num?)?.toDouble();
-      final double? lon = (el['lon'] as num?)?.toDouble();
+      final Map<String, dynamic>? center =
+          el['center'] as Map<String, dynamic>?;
+      final double? lat =
+          (el['lat'] as num?)?.toDouble() ?? (center?['lat'] as num?)?.toDouble();
+      final double? lon =
+          (el['lon'] as num?)?.toDouble() ?? (center?['lon'] as num?)?.toDouble();
       if (lat == null || lon == null) {
         continue;
       }

@@ -37,6 +37,15 @@
 		<string>UIInterfaceOrientationLandscapeRight</string>
 	</array>
 
+	<!-- Allow launching Google Maps / Waze directly for EV turn-by-turn navigation -->
+	<key>LSApplicationQueriesSchemes</key>
+	<array>
+		<string>comgooglemaps</string>
+		<string>comgooglemaps-x-callback</string>
+		<string>waze</string>
+		<string>maps</string>
+	</array>
+
 	<!-- Location permission for nearby EV Charging POIs & GPS parked-only safety check -->
 	<key>NSLocationWhenInUseUsageDescription</key>
 	<string>GoCar ใช้ตำแหน่งของคุณเพื่อค้นหาจุดชาร์จ EV ใกล้เคียงและตรวจสอบความปลอดภัยในโหมดจอดรถ</string>
