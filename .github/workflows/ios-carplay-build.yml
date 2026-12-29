@@ -10,7 +10,7 @@ on:
 jobs:
   build-ios-carplay:
     name: Build GoCar iOS + CarPlay (Simulator & Unsigned IPA)
-    runs-on: macos-latest
+    runs-on: macos-15-intel
 
     steps:
       - name: Checkout repository
