@@ -190,6 +190,15 @@ void main() {
       expect(service.telemetry.value.role, UserCarRole.passenger);
       expect(service.telemetry.value.shouldShowVideo, isTrue);
       expect(service.telemetry.value.isAudioOnlyCutoff, isFalse);
+      expect(service.videoAllowed.value, isTrue);
+
+      // Ensure continuous speed ticks in Passenger mode do NOT trigger videoAllowed rebuilds.
+      int videoAllowedNotifications = 0;
+      service.videoAllowed.addListener(() => videoAllowedNotifications++);
+      service.setDebugSpeedKmh(40.0);
+      service.setDebugSpeedKmh(65.0);
+      service.setDebugSpeedKmh(90.0);
+      expect(videoAllowedNotifications, 0);
 
       // Verify persistence in a fresh instance.
       final DrivingStateService reloaded = DrivingStateService();

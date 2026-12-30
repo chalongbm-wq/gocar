@@ -123,7 +123,6 @@ class _ParkedMediaScreenState extends State<ParkedMediaScreen>
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
-    widget.drivingStateService.telemetry.addListener(_onDrivingStateChanged);
     if (widget.isActive) {
       _loadDeviceLibrary();
     }
@@ -140,8 +139,6 @@ class _ParkedMediaScreenState extends State<ParkedMediaScreen>
   @override
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
-    widget.drivingStateService.telemetry.removeListener(_onDrivingStateChanged);
-    _controller?.removeListener(_onControllerTick);
     _controller?.dispose();
     super.dispose();
   }
@@ -180,24 +177,12 @@ class _ParkedMediaScreenState extends State<ParkedMediaScreen>
     }
   }
 
-  void _onDrivingStateChanged() {
-    if (mounted) {
-      setState(() {});
-    }
-  }
-
-  void _onControllerTick() {
-    if (mounted) {
-      setState(() {});
-    }
-  }
-
   Future<Uint8List?> _thumbnailFor(AssetEntity asset) {
     return _thumbnailFutures.putIfAbsent(
       asset.id,
       () => asset.thumbnailDataWithSize(
-        const ThumbnailSize(320, 180),
-        quality: 80,
+        const ThumbnailSize(220, 124),
+        quality: 70,
       ),
     );
   }
@@ -320,6 +305,9 @@ class _ParkedMediaScreenState extends State<ParkedMediaScreen>
       _loadingLibrary = true;
       _currentPage = 0;
     });
+    if (!preserveSelection) {
+      _thumbnailFutures.clear();
+    }
 
     try {
       final AssetPathEntity album = _albums[albumIndex];
@@ -408,10 +396,11 @@ class _ParkedMediaScreenState extends State<ParkedMediaScreen>
 
   Future<void> _disposePlayer() async {
     final VideoPlayerController? previous = _controller;
-    previous?.removeListener(_onControllerTick);
     _controller = null;
     await previous?.dispose();
   }
+
+  String _loadingVideoLabel = 'กำลังเตรียมไฟล์วิดีโอ...';
 
   Future<void> _loadVideo(int index, {bool autoPlay = true}) async {
     if (index < 0 || index >= _videos.length) {
@@ -423,13 +412,27 @@ class _ParkedMediaScreenState extends State<ParkedMediaScreen>
     setState(() {
       _selectedIndex = index;
       _initializingVideo = true;
+      _loadingVideoLabel = 'กำลังเตรียมไฟล์วิดีโอ...';
       _videoError = null;
     });
 
     await _disposePlayer();
 
     try {
-      final File? file = await asset.file;
+      final bool localReady = await asset.isLocallyAvailable();
+      if (!mounted || requestId != _loadRequestId) {
+        return;
+      }
+      if (!localReady) {
+        setState(() {
+          _loadingVideoLabel = 'กำลังดาวน์โหลดวิดีโอจาก iCloud...';
+        });
+      }
+
+      // Prefer originFile first so iOS AVPlayer hardware-decodes native MOV/MP4/HEVC
+      // directly without slow temp transcoding, falling back to asset.file if needed.
+      File? file = await asset.originFile;
+      file ??= await asset.file;
       if (!mounted || requestId != _loadRequestId) {
         return;
       }
@@ -456,7 +459,8 @@ class _ParkedMediaScreenState extends State<ParkedMediaScreen>
         return;
       }
 
-      next.addListener(_onControllerTick);
+      // Do NOT attach a screen-wide setState listener here! Localized
+      // ValueListenableBuilder widgets below observe playback state at 0 full-tree rebuilds.
       setState(() {
         _controller = next;
         _initializingVideo = false;
@@ -489,6 +493,12 @@ class _ParkedMediaScreenState extends State<ParkedMediaScreen>
     if (controller.value.isPlaying) {
       await controller.pause();
     } else {
+      final Duration total = controller.value.duration;
+      final Duration pos = controller.value.position;
+      if (total > Duration.zero &&
+          pos >= total - const Duration(milliseconds: 350)) {
+        await controller.seekTo(Duration.zero);
+      }
       await widget.audioHandler.pause();
       await widget.audioHandler.ensurePlaybackAudioSession();
       await controller.play();
@@ -537,11 +547,13 @@ class _ParkedMediaScreenState extends State<ParkedMediaScreen>
   Widget build(BuildContext context) {
     final bool isDark = Theme.of(context).brightness == Brightness.dark;
 
-    return ValueListenableBuilder<DrivingTelemetry>(
-      valueListenable: widget.drivingStateService.telemetry,
-      builder: (BuildContext context, DrivingTelemetry telemetry, _) {
+    // Listen only to videoAllowed (flips on stop <-> moving cutoff) so continuous
+    // GPS speed ticks while driving never rebuild VideoPlayer or the video list.
+    return ValueListenableBuilder<bool>(
+      valueListenable: widget.drivingStateService.videoAllowed,
+      builder: (BuildContext context, bool videoAllowed, _) {
         if (widget.isFullscreen && _currentVideo != null) {
-          return _buildFullscreenView(telemetry);
+          return _buildFullscreenView(videoAllowed);
         }
 
         if (_loadingLibrary && _videos.isEmpty) {
@@ -584,7 +596,7 @@ class _ParkedMediaScreenState extends State<ParkedMediaScreen>
                     Expanded(
                       flex: 6,
                       child: _buildPlayerCard(
-                        telemetry,
+                        videoAllowed,
                         isDark: isDark,
                         expandToFill: true,
                       ),
@@ -601,18 +613,23 @@ class _ParkedMediaScreenState extends State<ParkedMediaScreen>
                           ],
                           if (kDebugMode) ...<Widget>[
                             const SizedBox(height: 8),
-                            _CompactDebugSpeedStrip(
-                              telemetry: telemetry,
-                              isDark: isDark,
-                              onSpeedChanged:
-                                  widget.drivingStateService.setDebugSpeedKmh,
-                              onTapSettings: widget.onOpenControlSheet,
+                            ValueListenableBuilder<DrivingTelemetry>(
+                              valueListenable:
+                                  widget.drivingStateService.telemetry,
+                              builder: (_, DrivingTelemetry telemetry, __) =>
+                                  _CompactDebugSpeedStrip(
+                                telemetry: telemetry,
+                                isDark: isDark,
+                                onSpeedChanged: widget
+                                    .drivingStateService.setDebugSpeedKmh,
+                                onTapSettings: widget.onOpenControlSheet,
+                              ),
                             ),
                           ],
                           const SizedBox(height: 8),
                           Expanded(
                             child: _buildVideoListView(
-                              telemetry,
+                              videoAllowed,
                               isDark: isDark,
                               bottomPadding: 12,
                             ),
@@ -640,7 +657,7 @@ class _ParkedMediaScreenState extends State<ParkedMediaScreen>
                     padding: const EdgeInsets.symmetric(horizontal: 16),
                     sliver: SliverToBoxAdapter(
                       child: _buildPlayerCard(
-                        telemetry,
+                        videoAllowed,
                         isDark: isDark,
                         expandToFill: false,
                       ),
@@ -650,12 +667,16 @@ class _ParkedMediaScreenState extends State<ParkedMediaScreen>
                     SliverPadding(
                       padding: const EdgeInsets.fromLTRB(16, 10, 16, 0),
                       sliver: SliverToBoxAdapter(
-                        child: _CompactDebugSpeedStrip(
-                          telemetry: telemetry,
-                          isDark: isDark,
-                          onSpeedChanged:
-                              widget.drivingStateService.setDebugSpeedKmh,
-                          onTapSettings: widget.onOpenControlSheet,
+                        child: ValueListenableBuilder<DrivingTelemetry>(
+                          valueListenable: widget.drivingStateService.telemetry,
+                          builder: (_, DrivingTelemetry telemetry, __) =>
+                              _CompactDebugSpeedStrip(
+                            telemetry: telemetry,
+                            isDark: isDark,
+                            onSpeedChanged:
+                                widget.drivingStateService.setDebugSpeedKmh,
+                            onTapSettings: widget.onOpenControlSheet,
+                          ),
                         ),
                       ),
                     ),
@@ -674,7 +695,11 @@ class _ParkedMediaScreenState extends State<ParkedMediaScreen>
                           if (index == _videos.length) {
                             return _buildLoadMoreButton(isDark);
                           }
-                          return _buildVideoListItem(index, telemetry, isDark);
+                          return _buildVideoListItem(
+                            index,
+                            videoAllowed,
+                            isDark,
+                          );
                         },
                         childCount: _videos.length +
                             (_videos.length < _totalAlbumVideos ? 1 : 0),
@@ -773,7 +798,7 @@ class _ParkedMediaScreenState extends State<ParkedMediaScreen>
   }
 
   Widget _buildVideoListView(
-    DrivingTelemetry telemetry, {
+    bool videoAllowed, {
     required bool isDark,
     required double bottomPadding,
   }) {
@@ -785,7 +810,7 @@ class _ParkedMediaScreenState extends State<ParkedMediaScreen>
         if (index == _videos.length) {
           return _buildLoadMoreButton(isDark);
         }
-        return _buildVideoListItem(index, telemetry, isDark);
+        return _buildVideoListItem(index, videoAllowed, isDark);
       },
     );
   }
@@ -976,10 +1001,9 @@ class _ParkedMediaScreenState extends State<ParkedMediaScreen>
     );
   }
 
-  Widget _buildFullscreenView(DrivingTelemetry telemetry) {
+  Widget _buildFullscreenView(bool videoAllowed) {
     final VideoPlayerController? controller = _controller;
     final bool initialized = controller?.value.isInitialized ?? false;
-    final bool isPlaying = controller?.value.isPlaying ?? false;
     final AssetEntity? current = _currentVideo;
     final String title = current != null
         ? ParkedMediaScreen.cleanVideoTitle(current.title, _selectedIndex)
@@ -991,13 +1015,21 @@ class _ParkedMediaScreenState extends State<ParkedMediaScreen>
     return Stack(
       fit: StackFit.expand,
       children: <Widget>[
-        if (telemetry.shouldShowVideo && initialized && controller != null)
-          Container(
-            color: Colors.black,
-            child: Center(
-              child: AspectRatio(
-                aspectRatio: controller.value.aspectRatio,
-                child: VideoPlayer(controller),
+        if (videoAllowed && initialized && controller != null)
+          GestureDetector(
+            onTap: _togglePlayback,
+            child: Container(
+              color: Colors.black,
+              child: Center(
+                child: AspectRatio(
+                  aspectRatio: controller.value.aspectRatio,
+                  child: RepaintBoundary(
+                    child: VideoPlayer(
+                      controller,
+                      key: ValueKey<int>(controller.hashCode),
+                    ),
+                  ),
+                ),
               ),
             ),
           )
@@ -1005,8 +1037,8 @@ class _ParkedMediaScreenState extends State<ParkedMediaScreen>
           _AudioOnlyCoverSurface(
             title: title,
             subtitle: subtitle,
-            isPlaying: isPlaying,
-            telemetry: telemetry,
+            controller: controller,
+            telemetryListenable: widget.drivingStateService.telemetry,
           ),
         Positioned(
           top: 12,
@@ -1092,14 +1124,10 @@ class _ParkedMediaScreenState extends State<ParkedMediaScreen>
                       ),
                       onPressed: () => _seekRelative(-10),
                     ),
-                    IconButton(
+                    _PlayPauseIconButton(
+                      controller: controller,
                       iconSize: 42,
-                      icon: Icon(
-                        isPlaying
-                            ? Icons.pause_circle_filled_rounded
-                            : Icons.play_circle_filled_rounded,
-                        color: const Color(0xFF38BDF8),
-                      ),
+                      color: const Color(0xFF38BDF8),
                       onPressed: _togglePlayback,
                     ),
                     IconButton(
@@ -1127,7 +1155,7 @@ class _ParkedMediaScreenState extends State<ParkedMediaScreen>
   }
 
   Widget _buildPlayerCard(
-    DrivingTelemetry telemetry, {
+    bool videoAllowed, {
     required bool isDark,
     required bool expandToFill,
   }) {
@@ -1141,10 +1169,7 @@ class _ParkedMediaScreenState extends State<ParkedMediaScreen>
 
     final VideoPlayerController? controller = _controller;
     final bool initialized = controller?.value.isInitialized ?? false;
-    final bool isPlaying = controller?.value.isPlaying ?? false;
-    final Duration position = controller?.value.position ?? Duration.zero;
-    final Duration totalDuration = controller?.value.duration ??
-        (current?.videoDuration ?? Duration.zero);
+    final Duration fallbackDuration = current?.videoDuration ?? Duration.zero;
 
     final Color cardBg =
         isDark ? const Color(0xFF0E1627) : const Color(0xFFF8FAFC);
@@ -1157,15 +1182,15 @@ class _ParkedMediaScreenState extends State<ParkedMediaScreen>
     if (_initializingVideo) {
       visualLayer = Container(
         color: Colors.black,
-        child: const Center(
+        child: Center(
           child: Column(
             mainAxisSize: MainAxisSize.min,
             children: <Widget>[
-              CircularProgressIndicator(color: Color(0xFF38BDF8)),
-              SizedBox(height: 10),
+              const CircularProgressIndicator(color: Color(0xFF38BDF8)),
+              const SizedBox(height: 10),
               Text(
-                'กำลังเตรียมไฟล์วิดีโอ...',
-                style: TextStyle(color: Colors.white70, fontSize: 12),
+                _loadingVideoLabel,
+                style: const TextStyle(color: Colors.white70, fontSize: 12),
               ),
             ],
           ),
@@ -1196,7 +1221,7 @@ class _ParkedMediaScreenState extends State<ParkedMediaScreen>
           ),
         ),
       );
-    } else if (telemetry.shouldShowVideo && initialized && controller != null) {
+    } else if (videoAllowed && initialized && controller != null) {
       visualLayer = Stack(
         fit: StackFit.expand,
         children: <Widget>[
@@ -1207,28 +1232,46 @@ class _ParkedMediaScreenState extends State<ParkedMediaScreen>
               child: Center(
                 child: AspectRatio(
                   aspectRatio: controller.value.aspectRatio,
-                  child: VideoPlayer(controller),
+                  child: RepaintBoundary(
+                    child: VideoPlayer(
+                      controller,
+                      key: ValueKey<int>(controller.hashCode),
+                    ),
+                  ),
                 ),
               ),
             ),
           ),
-          if (!isPlaying)
-            IgnorePointer(
-              child: Center(
-                child: Container(
-                  padding: const EdgeInsets.all(10),
-                  decoration: const BoxDecoration(
-                    color: Colors.black45,
-                    shape: BoxShape.circle,
-                  ),
-                  child: const Icon(
-                    Icons.play_arrow_rounded,
-                    color: Colors.white,
-                    size: 40,
-                  ),
-                ),
-              ),
+          // Localized play/buffering overlay — only this tiny overlay rebuilds on ticks.
+          IgnorePointer(
+            child: ValueListenableBuilder<VideoPlayerValue>(
+              valueListenable: controller,
+              builder: (_, VideoPlayerValue val, __) {
+                if (val.isBuffering) {
+                  return const Center(
+                    child: CircularProgressIndicator(color: Color(0xFF38BDF8)),
+                  );
+                }
+                if (!val.isPlaying) {
+                  return Center(
+                    child: Container(
+                      padding: const EdgeInsets.all(10),
+                      decoration: const BoxDecoration(
+                        color: Colors.black45,
+                        shape: BoxShape.circle,
+                      ),
+                      child: const Icon(
+                        Icons.play_arrow_rounded,
+                        color: Colors.white,
+                        size: 40,
+                      ),
+                    ),
+                  );
+                }
+                return const SizedBox.shrink();
+              },
             ),
+          ),
           if (widget.onToggleFullscreen != null)
             Positioned(
               top: 8,
@@ -1253,8 +1296,8 @@ class _ParkedMediaScreenState extends State<ParkedMediaScreen>
       visualLayer = _AudioOnlyCoverSurface(
         title: title,
         subtitle: subtitle,
-        isPlaying: isPlaying,
-        telemetry: telemetry,
+        controller: controller,
+        telemetryListenable: widget.drivingStateService.telemetry,
       );
     }
 
@@ -1299,16 +1342,36 @@ class _ParkedMediaScreenState extends State<ParkedMediaScreen>
                     ),
                   ),
                   const SizedBox(width: 8),
-                  Text(
-                    '${ParkedMediaScreen.formatDuration(position)} / ${ParkedMediaScreen.formatDuration(totalDuration)}',
-                    style: TextStyle(
-                      fontSize: 11,
-                      fontFeatures: const <FontFeature>[
-                        FontFeature.tabularFigures(),
-                      ],
-                      color: subColor,
+                  if (controller != null)
+                    ValueListenableBuilder<VideoPlayerValue>(
+                      valueListenable: controller,
+                      builder: (_, VideoPlayerValue val, __) {
+                        final Duration total = val.duration > Duration.zero
+                            ? val.duration
+                            : fallbackDuration;
+                        return Text(
+                          '${ParkedMediaScreen.formatDuration(val.position)} / ${ParkedMediaScreen.formatDuration(total)}',
+                          style: TextStyle(
+                            fontSize: 11,
+                            fontFeatures: const <FontFeature>[
+                              FontFeature.tabularFigures(),
+                            ],
+                            color: subColor,
+                          ),
+                        );
+                      },
+                    )
+                  else
+                    Text(
+                      '00:00 / ${ParkedMediaScreen.formatDuration(fallbackDuration)}',
+                      style: TextStyle(
+                        fontSize: 11,
+                        fontFeatures: const <FontFeature>[
+                          FontFeature.tabularFigures(),
+                        ],
+                        color: subColor,
+                      ),
                     ),
-                  ),
                 ],
               ),
             ),
@@ -1330,14 +1393,10 @@ class _ParkedMediaScreenState extends State<ParkedMediaScreen>
                     onPressed: () => _seekRelative(-10),
                   ),
                   const SizedBox(width: 4),
-                  IconButton(
+                  _PlayPauseIconButton(
+                    controller: controller,
                     iconSize: 44,
-                    icon: Icon(
-                      isPlaying
-                          ? Icons.pause_circle_filled_rounded
-                          : Icons.play_circle_filled_rounded,
-                      color: const Color(0xFF0284C7),
-                    ),
+                    color: const Color(0xFF0284C7),
                     onPressed: _togglePlayback,
                   ),
                   const SizedBox(width: 4),
@@ -1364,7 +1423,7 @@ class _ParkedMediaScreenState extends State<ParkedMediaScreen>
 
   Widget _buildVideoListItem(
     int index,
-    DrivingTelemetry telemetry,
+    bool videoAllowed,
     bool isDark,
   ) {
     final AssetEntity asset = _videos[index];
@@ -1386,158 +1445,202 @@ class _ParkedMediaScreenState extends State<ParkedMediaScreen>
     final Color titleColor = isDark ? Colors.white : const Color(0xFF0F172A);
     final Color subColor = isDark ? Colors.white60 : const Color(0xFF64748B);
 
-    return Padding(
-      padding: const EdgeInsets.only(bottom: 8),
-      child: InkWell(
-        borderRadius: BorderRadius.circular(14),
-        onTap: () => _loadVideo(index, autoPlay: true),
-        child: Container(
-          padding: const EdgeInsets.all(8),
-          decoration: BoxDecoration(
-            color: bgColor,
-            borderRadius: BorderRadius.circular(14),
-            border: Border.all(color: borderColor, width: selected ? 1.5 : 1),
-          ),
-          child: Row(
-            children: <Widget>[
-              // 16:9 local video thumbnail with duration pill
-              ClipRRect(
-                borderRadius: BorderRadius.circular(10),
-                child: SizedBox(
-                  width: 96,
-                  height: 56,
-                  child: Stack(
-                    fit: StackFit.expand,
-                    children: <Widget>[
-                      FutureBuilder<Uint8List?>(
-                        future: _thumbnailFor(asset),
-                        builder: (
-                          BuildContext context,
-                          AsyncSnapshot<Uint8List?> snapshot,
-                        ) {
-                          final Uint8List? bytes = snapshot.data;
-                          if (bytes != null && bytes.isNotEmpty) {
-                            return Image.memory(
-                              bytes,
-                              fit: BoxFit.cover,
-                              gaplessPlayback: true,
+    return RepaintBoundary(
+      child: Padding(
+        padding: const EdgeInsets.only(bottom: 8),
+        child: InkWell(
+          borderRadius: BorderRadius.circular(14),
+          onTap: () => _loadVideo(index, autoPlay: true),
+          child: Container(
+            padding: const EdgeInsets.all(8),
+            decoration: BoxDecoration(
+              color: bgColor,
+              borderRadius: BorderRadius.circular(14),
+              border: Border.all(color: borderColor, width: selected ? 1.5 : 1),
+            ),
+            child: Row(
+              children: <Widget>[
+                // 16:9 local video thumbnail with duration pill
+                ClipRRect(
+                  borderRadius: BorderRadius.circular(10),
+                  child: SizedBox(
+                    width: 96,
+                    height: 56,
+                    child: Stack(
+                      fit: StackFit.expand,
+                      children: <Widget>[
+                        FutureBuilder<Uint8List?>(
+                          future: _thumbnailFor(asset),
+                          builder: (
+                            BuildContext context,
+                            AsyncSnapshot<Uint8List?> snapshot,
+                          ) {
+                            final Uint8List? bytes = snapshot.data;
+                            if (bytes != null && bytes.isNotEmpty) {
+                              return Image.memory(
+                                bytes,
+                                fit: BoxFit.cover,
+                                cacheWidth: 220,
+                                gaplessPlayback: true,
+                              );
+                            }
+                            return Container(
+                              color: isDark
+                                  ? const Color(0xFF1E293B)
+                                  : const Color(0xFFE2E8F0),
+                              child: Icon(
+                                videoAllowed
+                                    ? Icons.movie_creation_outlined
+                                    : Icons.headphones_rounded,
+                                size: 22,
+                                color: subColor,
+                              ),
                             );
-                          }
-                          return Container(
-                            color: isDark
-                                ? const Color(0xFF1E293B)
-                                : const Color(0xFFE2E8F0),
-                            child: Icon(
-                              telemetry.shouldShowVideo
-                                  ? Icons.movie_creation_outlined
-                                  : Icons.headphones_rounded,
-                              size: 22,
-                              color: subColor,
+                          },
+                        ),
+                        if (selected)
+                          Container(
+                            color: Colors.black38,
+                            child: const Center(
+                              child: Icon(
+                                Icons.graphic_eq_rounded,
+                                color: Color(0xFF38BDF8),
+                                size: 22,
+                              ),
                             ),
-                          );
-                        },
+                          ),
+                        Positioned(
+                          right: 4,
+                          bottom: 4,
+                          child: Container(
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 5,
+                              vertical: 1.5,
+                            ),
+                            decoration: BoxDecoration(
+                              color: Colors.black.withValues(alpha: 0.78),
+                              borderRadius: BorderRadius.circular(5),
+                            ),
+                            child: Text(
+                              durationText,
+                              style: const TextStyle(
+                                color: Colors.white,
+                                fontSize: 10,
+                                fontWeight: FontWeight.w700,
+                              ),
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+                const SizedBox(width: 10),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: <Widget>[
+                      Text(
+                        title,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(
+                          fontSize: 13,
+                          fontWeight: FontWeight.w700,
+                          color: titleColor,
+                        ),
                       ),
-                      if (selected)
-                        Container(
-                          color: Colors.black38,
-                          child: const Center(
-                            child: Icon(
-                              Icons.graphic_eq_rounded,
-                              color: Color(0xFF38BDF8),
-                              size: 22,
+                      const SizedBox(height: 3),
+                      Row(
+                        children: <Widget>[
+                          Flexible(
+                            child: Text(
+                              _formatDate(asset.createDateTime),
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: TextStyle(fontSize: 11, color: subColor),
                             ),
                           ),
-                        ),
-                      Positioned(
-                        right: 4,
-                        bottom: 4,
-                        child: Container(
-                          padding: const EdgeInsets.symmetric(
-                            horizontal: 5,
-                            vertical: 1.5,
-                          ),
-                          decoration: BoxDecoration(
-                            color: Colors.black.withValues(alpha: 0.78),
-                            borderRadius: BorderRadius.circular(5),
-                          ),
-                          child: Text(
-                            durationText,
-                            style: const TextStyle(
-                              color: Colors.white,
-                              fontSize: 10,
-                              fontWeight: FontWeight.w700,
+                          if (res != null) ...<Widget>[
+                            const SizedBox(width: 6),
+                            Container(
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 5,
+                                vertical: 1,
+                              ),
+                              decoration: BoxDecoration(
+                                color: const Color(0xFF0284C7)
+                                    .withValues(alpha: 0.14),
+                                borderRadius: BorderRadius.circular(4),
+                              ),
+                              child: Text(
+                                res,
+                                style: const TextStyle(
+                                  fontSize: 10,
+                                  fontWeight: FontWeight.w700,
+                                  color: Color(0xFF0284C7),
+                                ),
+                              ),
                             ),
-                          ),
-                        ),
+                          ],
+                        ],
                       ),
                     ],
                   ),
                 ),
-              ),
-              const SizedBox(width: 10),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: <Widget>[
-                    Text(
-                      title,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: TextStyle(
-                        fontSize: 13,
-                        fontWeight: FontWeight.w700,
-                        color: titleColor,
-                      ),
-                    ),
-                    const SizedBox(height: 3),
-                    Row(
-                      children: <Widget>[
-                        Flexible(
-                          child: Text(
-                            _formatDate(asset.createDateTime),
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                            style: TextStyle(fontSize: 11, color: subColor),
-                          ),
-                        ),
-                        if (res != null) ...<Widget>[
-                          const SizedBox(width: 6),
-                          Container(
-                            padding: const EdgeInsets.symmetric(
-                              horizontal: 5,
-                              vertical: 1,
-                            ),
-                            decoration: BoxDecoration(
-                              color: const Color(0xFF0284C7)
-                                  .withValues(alpha: 0.14),
-                              borderRadius: BorderRadius.circular(4),
-                            ),
-                            child: Text(
-                              res,
-                              style: const TextStyle(
-                                fontSize: 10,
-                                fontWeight: FontWeight.w700,
-                                color: Color(0xFF0284C7),
-                              ),
-                            ),
-                          ),
-                        ],
-                      ],
-                    ),
-                  ],
+                Icon(
+                  selected
+                      ? Icons.play_circle_filled_rounded
+                      : Icons.chevron_right_rounded,
+                  size: selected ? 24 : 20,
+                  color: selected ? const Color(0xFF0284C7) : subColor,
                 ),
-              ),
-              Icon(
-                selected
-                    ? Icons.play_circle_filled_rounded
-                    : Icons.chevron_right_rounded,
-                size: selected ? 24 : 20,
-                color: selected ? const Color(0xFF0284C7) : subColor,
-              ),
-            ],
+              ],
+            ),
           ),
         ),
       ),
+    );
+  }
+}
+
+class _PlayPauseIconButton extends StatelessWidget {
+  const _PlayPauseIconButton({
+    required this.controller,
+    required this.iconSize,
+    required this.color,
+    required this.onPressed,
+  });
+
+  final VideoPlayerController? controller;
+  final double iconSize;
+  final Color color;
+  final VoidCallback onPressed;
+
+  @override
+  Widget build(BuildContext context) {
+    final VideoPlayerController? ctrl = controller;
+    if (ctrl == null) {
+      return IconButton(
+        iconSize: iconSize,
+        icon: Icon(Icons.play_circle_filled_rounded, color: color),
+        onPressed: onPressed,
+      );
+    }
+    return ValueListenableBuilder<VideoPlayerValue>(
+      valueListenable: ctrl,
+      builder: (_, VideoPlayerValue val, __) {
+        return IconButton(
+          iconSize: iconSize,
+          icon: Icon(
+            val.isPlaying
+                ? Icons.pause_circle_filled_rounded
+                : Icons.play_circle_filled_rounded,
+            color: color,
+          ),
+          onPressed: onPressed,
+        );
+      },
     );
   }
 }
@@ -1546,14 +1649,14 @@ class _AudioOnlyCoverSurface extends StatelessWidget {
   const _AudioOnlyCoverSurface({
     required this.title,
     required this.subtitle,
-    required this.isPlaying,
-    required this.telemetry,
+    required this.controller,
+    required this.telemetryListenable,
   });
 
   final String title;
   final String subtitle;
-  final bool isPlaying;
-  final DrivingTelemetry telemetry;
+  final VideoPlayerController? controller;
+  final ValueListenable<DrivingTelemetry> telemetryListenable;
 
   @override
   Widget build(BuildContext context) {
@@ -1570,30 +1673,45 @@ class _AudioOnlyCoverSurface extends StatelessWidget {
       child: Column(
         mainAxisAlignment: MainAxisAlignment.center,
         children: <Widget>[
-          Container(
-            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
-            decoration: BoxDecoration(
-              color: Colors.orangeAccent.withValues(alpha: 0.16),
-              borderRadius: BorderRadius.circular(18),
-              border: Border.all(
-                color: Colors.orangeAccent.withValues(alpha: 0.6),
+          ValueListenableBuilder<DrivingTelemetry>(
+            valueListenable: telemetryListenable,
+            builder: (_, DrivingTelemetry telemetry, __) => Container(
+              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+              decoration: BoxDecoration(
+                color: Colors.orangeAccent.withValues(alpha: 0.16),
+                borderRadius: BorderRadius.circular(18),
+                border: Border.all(
+                  color: Colors.orangeAccent.withValues(alpha: 0.6),
+                ),
               ),
-            ),
-            child: Text(
-              'ตัดภาพเหลือเฉพาะเสียง (${telemetry.speedKmh.toStringAsFixed(0)} กม./ชม.)',
-              style: const TextStyle(
-                fontSize: 11,
-                fontWeight: FontWeight.w700,
-                color: Colors.orangeAccent,
+              child: Text(
+                'ตัดภาพเหลือเฉพาะเสียง (${telemetry.speedKmh.toStringAsFixed(0)} กม./ชม.)',
+                style: const TextStyle(
+                  fontSize: 11,
+                  fontWeight: FontWeight.w700,
+                  color: Colors.orangeAccent,
+                ),
               ),
             ),
           ),
           const SizedBox(height: 12),
-          Icon(
-            isPlaying ? Icons.graphic_eq_rounded : Icons.music_note_rounded,
-            size: 42,
-            color: const Color(0xFF38BDF8),
-          ),
+          if (controller != null)
+            ValueListenableBuilder<VideoPlayerValue>(
+              valueListenable: controller!,
+              builder: (_, VideoPlayerValue val, __) => Icon(
+                val.isPlaying
+                    ? Icons.graphic_eq_rounded
+                    : Icons.music_note_rounded,
+                size: 42,
+                color: const Color(0xFF38BDF8),
+              ),
+            )
+          else
+            const Icon(
+              Icons.music_note_rounded,
+              size: 42,
+              color: Color(0xFF38BDF8),
+            ),
           const SizedBox(height: 8),
           Text(
             title,

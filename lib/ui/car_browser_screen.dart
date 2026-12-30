@@ -63,13 +63,17 @@ class _BrowserTab {
   bool showingHome = true;
   bool canGoBack = false;
   bool canGoForward = false;
-  int loadingProgress = 0;
+  final ValueNotifier<int> loadingProgress = ValueNotifier<int>(0);
   bool needsExternalAuthHint = false;
   bool needsRecovery = false;
   bool isRecovering = false;
   String? lastLoadError;
   int renderRevision = 0;
   WebViewController? controller;
+
+  void dispose() {
+    loadingProgress.dispose();
+  }
 }
 
 /// Clean iOS-style Car Browser with:
@@ -184,6 +188,14 @@ class _CarBrowserScreenState extends State<CarBrowserScreen>
       bgColor: Color(0xFFFF0000),
       fgColor: Colors.white,
       icon: Icons.play_arrow_rounded,
+    ),
+    _PopularSite(
+      title: 'Telegram',
+      url: 'https://web.telegram.org',
+      badgeText: '',
+      bgColor: Color(0xFF229ED9),
+      fgColor: Colors.white,
+      icon: Icons.send_rounded,
     ),
     _PopularSite(
       title: 'Netflix',
@@ -324,6 +336,9 @@ class _CarBrowserScreenState extends State<CarBrowserScreen>
   @override
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
+    for (final _BrowserTab tab in _tabs) {
+      tab.dispose();
+    }
     _urlController.dispose();
     super.dispose();
   }
@@ -462,7 +477,7 @@ class _CarBrowserScreenState extends State<CarBrowserScreen>
       tab.isRecovering = true;
       tab.needsRecovery = false;
       tab.lastLoadError = null;
-      tab.loadingProgress = 12;
+      tab.loadingProgress.value = 12;
       tab.controller = null;
       tab.renderRevision += 1;
     });
@@ -491,7 +506,7 @@ class _CarBrowserScreenState extends State<CarBrowserScreen>
     }
     setState(() {
       tab.lastLoadError = null;
-      tab.loadingProgress = 15;
+      tab.loadingProgress.value = 15;
     });
     try {
       final String? liveUrl = await tab.controller!
@@ -572,8 +587,8 @@ class _CarBrowserScreenState extends State<CarBrowserScreen>
       ..setNavigationDelegate(
         NavigationDelegate(
           onProgress: (int progress) {
-            if (mounted && identical(tab, _activeTab)) {
-              setState(() => tab.loadingProgress = progress);
+            if (mounted) {
+              tab.loadingProgress.value = progress;
             }
           },
           onPageStarted: (String url) {
@@ -631,7 +646,7 @@ class _CarBrowserScreenState extends State<CarBrowserScreen>
                   : (Uri.tryParse(tab.url)?.host ?? 'Web');
               tab.canGoBack = back;
               tab.canGoForward = fwd;
-              tab.loadingProgress = 100;
+              tab.loadingProgress.value = 100;
               tab.lastLoadError = null;
               tab.needsRecovery = false;
               tab.needsExternalAuthHint =
@@ -654,7 +669,7 @@ class _CarBrowserScreenState extends State<CarBrowserScreen>
             }
             if (error.isForMainFrame == true && error.errorCode != -999) {
               setState(() {
-                tab.loadingProgress = 100;
+                tab.loadingProgress.value = 100;
                 tab.lastLoadError = error.description.isNotEmpty
                     ? error.description
                     : 'โหลดหน้าเว็บไม่สำเร็จ';
@@ -686,7 +701,7 @@ class _CarBrowserScreenState extends State<CarBrowserScreen>
       tab.showingHome = false;
       tab.url = targetUrl;
       tab.title = title;
-      tab.loadingProgress = 10;
+      tab.loadingProgress.value = 10;
       tab.needsExternalAuthHint = false;
       _urlController.text = targetUrl;
     });
@@ -745,7 +760,8 @@ class _CarBrowserScreenState extends State<CarBrowserScreen>
       return;
     }
     setState(() {
-      _tabs.removeAt(index);
+      final _BrowserTab removed = _tabs.removeAt(index);
+      removed.dispose();
       if (_activeTabIndex >= _tabs.length) {
         _activeTabIndex = _tabs.length - 1;
       }
@@ -852,10 +868,11 @@ class _CarBrowserScreenState extends State<CarBrowserScreen>
   Widget build(BuildContext context) {
     final bool isDark = Theme.of(context).brightness == Brightness.dark;
 
-    return ValueListenableBuilder<DrivingTelemetry>(
-      valueListenable: widget.drivingStateService.telemetry,
-      builder: (BuildContext context, DrivingTelemetry telemetry, _) {
-        final bool allowed = telemetry.shouldShowVideo;
+    // Listen only to videoAllowed (flips on stop <-> moving cutoff) so continuous
+    // GPS speed ticks while driving never rebuild the active WebView surface!
+    return ValueListenableBuilder<bool>(
+      valueListenable: widget.drivingStateService.videoAllowed,
+      builder: (BuildContext context, bool allowed, _) {
         final _BrowserTab tab = _activeTab;
 
         return Stack(
@@ -866,14 +883,20 @@ class _CarBrowserScreenState extends State<CarBrowserScreen>
                 children: <Widget>[
                   if (!widget.isFullscreen && !tab.showingHome)
                     _buildWebActiveToolbar(tab, allowed, isDark),
-                  if (!tab.showingHome &&
-                      tab.loadingProgress > 0 &&
-                      tab.loadingProgress < 100)
-                    LinearProgressIndicator(
-                      value: tab.loadingProgress / 100.0,
-                      minHeight: 2.5,
-                      color: const Color(0xFF16A34A),
-                      backgroundColor: Colors.black12,
+                  if (!tab.showingHome)
+                    ValueListenableBuilder<int>(
+                      valueListenable: tab.loadingProgress,
+                      builder: (_, int progress, __) {
+                        if (progress <= 0 || progress >= 100) {
+                          return const SizedBox.shrink();
+                        }
+                        return LinearProgressIndicator(
+                          value: progress / 100.0,
+                          minHeight: 2.5,
+                          color: const Color(0xFF16A34A),
+                          backgroundColor: Colors.black12,
+                        );
+                      },
                     ),
                   // Helpful official Safari/Chrome login banner whenever Google Auth is hit!
                   if (!tab.showingHome && tab.needsExternalAuthHint)
@@ -884,11 +907,13 @@ class _CarBrowserScreenState extends State<CarBrowserScreen>
                     child: tab.showingHome
                         ? _buildIosStyleBrowserHome(isDark, allowed)
                         : (tab.controller != null
-                            ? WebViewWidget(
-                                key: ValueKey<String>(
-                                  '${tab.id}_rev_${tab.renderRevision}',
+                            ? RepaintBoundary(
+                                child: WebViewWidget(
+                                  key: ValueKey<String>(
+                                    '${tab.id}_rev_${tab.renderRevision}',
+                                  ),
+                                  controller: tab.controller!,
                                 ),
-                                controller: tab.controller!,
                               )
                             : const Center(
                                 child: CircularProgressIndicator(),
@@ -924,7 +949,12 @@ class _CarBrowserScreenState extends State<CarBrowserScreen>
                   ),
                 ),
               ),
-            if (!allowed) _buildSafetyShieldOverlay(telemetry),
+            if (!allowed)
+              ValueListenableBuilder<DrivingTelemetry>(
+                valueListenable: widget.drivingStateService.telemetry,
+                builder: (_, DrivingTelemetry telemetry, __) =>
+                    _buildSafetyShieldOverlay(telemetry),
+              ),
           ],
         );
       },

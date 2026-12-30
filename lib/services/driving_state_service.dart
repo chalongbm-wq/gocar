@@ -71,6 +71,20 @@ class DrivingTelemetry {
       source: source ?? this.source,
     );
   }
+
+  @override
+  bool operator ==(Object other) {
+    return other is DrivingTelemetry &&
+        other.state == state &&
+        other.speedKmh == speedKmh &&
+        other.speedCutoffKmh == speedCutoffKmh &&
+        other.role == role &&
+        other.source == source;
+  }
+
+  @override
+  int get hashCode =>
+      Object.hash(state, speedKmh, speedCutoffKmh, role, source);
 }
 
 /// Monitors vehicle speed, parked status, and Driver/Passenger mode via:
@@ -108,6 +122,19 @@ class DrivingStateService {
     ),
   );
 
+  /// Fires ONLY when video visibility actually flips (`true <-> false`).
+  /// Video & Browser screens listen to this instead of [telemetry] so continuous
+  /// GPS speed ticks never rebuild the video surface or cause frame drops.
+  final ValueNotifier<bool> videoAllowed = ValueNotifier<bool>(false);
+
+  void _emitTelemetry(DrivingTelemetry next) {
+    telemetry.value = next;
+    final bool nextAllowed = next.shouldShowVideo;
+    if (videoAllowed.value != nextAllowed) {
+      videoAllowed.value = nextAllowed;
+    }
+  }
+
   SharedPreferences? _prefs;
   StreamSubscription<Position>? _gpsSub;
   double? _debugSpeedKmh;
@@ -124,9 +151,11 @@ class DrivingStateService {
     final double savedCutoff =
         _prefs?.getDouble(_cutoffKey) ?? defaultSpeedCutoffKmh;
 
-    telemetry.value = telemetry.value.copyWith(
-      role: role,
-      speedCutoffKmh: savedCutoff,
+    _emitTelemetry(
+      telemetry.value.copyWith(
+        role: role,
+        speedCutoffKmh: savedCutoff,
+      ),
     );
 
     _hardwareChannel.setMethodCallHandler(_handleHardwareCall);
@@ -158,7 +187,7 @@ class DrivingStateService {
       _roleKey,
       role == UserCarRole.passenger ? 'passenger' : 'driver',
     );
-    telemetry.value = telemetry.value.copyWith(role: role);
+    _emitTelemetry(telemetry.value.copyWith(role: role));
   }
 
   /// Updates the speed threshold (km/h) where Driver mode cuts video picture to audio-only.
@@ -173,9 +202,11 @@ class DrivingStateService {
       nativeIsParked: _debugSpeedKmh != null ? null : _lastNativeParked,
     );
 
-    telemetry.value = telemetry.value.copyWith(
-      speedCutoffKmh: clamped,
-      state: recalculated,
+    _emitTelemetry(
+      telemetry.value.copyWith(
+        speedCutoffKmh: clamped,
+        state: recalculated,
+      ),
     );
   }
 
@@ -187,26 +218,30 @@ class DrivingStateService {
     }
     _debugSpeedKmh = speedKmh;
     if (speedKmh == null) {
-      telemetry.value = telemetry.value.copyWith(
-        state: evaluateState(
-          speedKmh: _lastMeasuredSpeedKmh,
-          speedCutoffKmh: telemetry.value.speedCutoffKmh,
-          nativeIsParked: _lastNativeParked,
+      _emitTelemetry(
+        telemetry.value.copyWith(
+          state: evaluateState(
+            speedKmh: _lastMeasuredSpeedKmh,
+            speedCutoffKmh: telemetry.value.speedCutoffKmh,
+            nativeIsParked: _lastNativeParked,
+          ),
+          speedKmh: _lastMeasuredSpeedKmh ?? 0.0,
+          source: _lastMeasuredSpeedKmh == null ? 'fail_closed' : 'gps',
         ),
-        speedKmh: _lastMeasuredSpeedKmh ?? 0.0,
-        source: _lastMeasuredSpeedKmh == null ? 'fail_closed' : 'gps',
       );
       return;
     }
 
     final double clamped = speedKmh.clamp(0.0, 180.0);
-    telemetry.value = telemetry.value.copyWith(
-      state: evaluateState(
+    _emitTelemetry(
+      telemetry.value.copyWith(
+        state: evaluateState(
+          speedKmh: clamped,
+          speedCutoffKmh: telemetry.value.speedCutoffKmh,
+        ),
         speedKmh: clamped,
-        speedCutoffKmh: telemetry.value.speedCutoffKmh,
+        source: 'debug_simulator',
       ),
-      speedKmh: clamped,
-      source: 'debug_simulator',
     );
   }
 
@@ -234,14 +269,16 @@ class DrivingStateService {
         return true;
       }
 
-      telemetry.value = telemetry.value.copyWith(
-        state: evaluateState(
+      _emitTelemetry(
+        telemetry.value.copyWith(
+          state: evaluateState(
+            speedKmh: speedKmh,
+            speedCutoffKmh: telemetry.value.speedCutoffKmh,
+            nativeIsParked: parked,
+          ),
           speedKmh: speedKmh,
-          speedCutoffKmh: telemetry.value.speedCutoffKmh,
-          nativeIsParked: parked,
+          source: 'car_hardware',
         ),
-        speedKmh: speedKmh,
-        source: 'car_hardware',
       );
       return true;
     }
@@ -274,13 +311,15 @@ class DrivingStateService {
           return;
         }
 
-        telemetry.value = telemetry.value.copyWith(
-          state: evaluateState(
-            speedKmh: speedKmh,
-            speedCutoffKmh: telemetry.value.speedCutoffKmh,
+        _emitTelemetry(
+          telemetry.value.copyWith(
+            state: evaluateState(
+              speedKmh: speedKmh,
+              speedCutoffKmh: telemetry.value.speedCutoffKmh,
+            ),
+            speedKmh: speedKmh < 0 ? 0.0 : speedKmh,
+            source: 'gps',
           ),
-          speedKmh: speedKmh < 0 ? 0.0 : speedKmh,
-          source: 'gps',
         );
       });
     } catch (_) {
@@ -291,5 +330,6 @@ class DrivingStateService {
   void dispose() {
     _gpsSub?.cancel();
     telemetry.dispose();
+    videoAllowed.dispose();
   }
 }
