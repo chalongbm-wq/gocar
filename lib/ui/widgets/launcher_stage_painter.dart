@@ -3,6 +3,7 @@ import 'dart:math' as math;
 import 'package:flutter/material.dart';
 
 import '../../models/launcher_config.dart';
+import '../../models/thai_car_catalog.dart';
 
 /// Paints the atmospheric Launcher sky backdrop:
 /// - City Day (soft blue skyline silhouette matching the light reference dashboard)
@@ -465,6 +466,7 @@ class CompassRing3DPainter extends CustomPainter {
 class LauncherCharacterPainter extends CustomPainter {
   const LauncherCharacterPainter({
     required this.character,
+    required this.carModel,
     required this.carColor,
     required this.glowColor,
     required this.isDarkSurface,
@@ -475,6 +477,7 @@ class LauncherCharacterPainter extends CustomPainter {
   });
 
   final LauncherCharacter character;
+  final ThaiCarModel carModel;
   final Color carColor;
   final Color glowColor;
   final bool isDarkSurface;
@@ -527,27 +530,27 @@ class LauncherCharacterPainter extends CustomPainter {
   }
 
   // ---------------------------------------------------------------------------
-  // VEHICLES (4 models with metallic shading, headlights & spinning alloy wheels)
+  // VEHICLES (8 authentic body styles including bespoke Chery Q + spinning wheels)
   // ---------------------------------------------------------------------------
 
   void _paintVehicle(Canvas canvas, Size size) {
     final double w = size.width;
     final double h = size.height;
 
-    final Color bodyTop = Color.lerp(carColor, Colors.white, 0.24)!;
+    final Color bodyTop = Color.lerp(carColor, Colors.white, 0.28)!;
     final Color bodyMid = carColor;
-    final Color bodyLow = Color.lerp(carColor, const Color(0xFF0F172A), 0.28)!;
+    final Color bodyLow = Color.lerp(carColor, const Color(0xFF0F172A), 0.26)!;
     final Paint bodyPaint = Paint()
       ..shader = LinearGradient(
         begin: Alignment.topCenter,
         end: Alignment.bottomCenter,
         colors: <Color>[bodyTop, bodyMid, bodyLow],
-      ).createShader(Rect.fromLTWH(w * 0.1, h * 0.22, w * 0.8, h * 0.58));
+      ).createShader(Rect.fromLTWH(w * 0.1, h * 0.20, w * 0.8, h * 0.60));
 
     final Paint strokePaint = Paint()
       ..style = PaintingStyle.stroke
-      ..strokeWidth = 1.6
-      ..color = Colors.black.withValues(alpha: 0.22);
+      ..strokeWidth = 1.5
+      ..color = Colors.black.withValues(alpha: 0.24);
 
     final Paint glassPaint = Paint()
       ..shader = const LinearGradient(
@@ -556,6 +559,11 @@ class LauncherCharacterPainter extends CustomPainter {
         colors: <Color>[Color(0xFF334155), Color(0xFF0F172A), Color(0xFF1E293B)],
       ).createShader(Rect.fromLTWH(w * 0.2, h * 0.24, w * 0.6, h * 0.28));
 
+    if (carModel.bodyStyle == CarBodyStyle.cheryQ) {
+      _paintBespokeCheryQ(canvas, size, bodyPaint, strokePaint, glassPaint);
+      return;
+    }
+
     final double wheelY;
     final double wheelR;
     final double leftWheelX;
@@ -563,9 +571,11 @@ class LauncherCharacterPainter extends CustomPainter {
     final Offset headlightPos;
     final Offset taillightPos;
 
-    switch (character) {
-      case LauncherCharacter.pickup4x4:
-        // Rugged 4x4 Double-Cab Pickup Truck (inspired by dark reference screenshot!)
+    switch (carModel.bodyStyle) {
+      case CarBodyStyle.cheryQ:
+        return;
+
+      case CarBodyStyle.pickup4x4:
         wheelY = h * 0.72;
         wheelR = h * 0.135;
         leftWheelX = w * 0.28;
@@ -573,7 +583,6 @@ class LauncherCharacterPainter extends CustomPainter {
         headlightPos = Offset(w * 0.86, h * 0.57);
         taillightPos = Offset(w * 0.13, h * 0.56);
 
-        // Truck bed + cabin silhouette
         final Path body = Path()
           ..moveTo(w * 0.12, h * 0.67)
           ..lineTo(w * 0.12, h * 0.49)
@@ -589,7 +598,6 @@ class LauncherCharacterPainter extends CustomPainter {
         canvas.drawPath(body, bodyPaint);
         canvas.drawPath(body, strokePaint);
 
-        // Black sports roll bar in truck bed
         canvas.drawLine(
           Offset(w * 0.43, h * 0.33),
           Offset(w * 0.30, h * 0.49),
@@ -599,7 +607,6 @@ class LauncherCharacterPainter extends CustomPainter {
             ..strokeCap = StrokeCap.round,
         );
 
-        // Cabin windows
         final Path glass = Path()
           ..moveTo(w * 0.47, h * 0.34)
           ..lineTo(w * 0.62, h * 0.34)
@@ -608,7 +615,6 @@ class LauncherCharacterPainter extends CustomPainter {
           ..close();
         canvas.drawPath(glass, glassPaint);
 
-        // B-pillar + dark front grille
         canvas.drawLine(
           Offset(w * 0.55, h * 0.34),
           Offset(w * 0.55, h * 0.47),
@@ -624,7 +630,6 @@ class LauncherCharacterPainter extends CustomPainter {
           Paint()..color = const Color(0xFF0F172A),
         );
 
-        // Rugged matte-black off-road fender flares
         final Paint flarePaint = Paint()
           ..style = PaintingStyle.stroke
           ..strokeWidth = 7.5
@@ -644,7 +649,122 @@ class LauncherCharacterPainter extends CustomPainter {
           flarePaint,
         );
 
-      case LauncherCharacter.suvEv:
+      case CarBodyStyle.boxyOffroad:
+        // Rugged boxy SUV / EV 4x4 (JAECOO 6 EV, Chery V23, TANK 300, Jimny, Fortuner)
+        wheelY = h * 0.72;
+        wheelR = h * 0.135;
+        leftWheelX = w * 0.28;
+        rightWheelX = w * 0.74;
+        headlightPos = Offset(w * 0.86, h * 0.53);
+        taillightPos = Offset(w * 0.14, h * 0.52);
+
+        // Rear-mounted spare tire box accent
+        canvas.drawRRect(
+          RRect.fromRectAndRadius(
+            Rect.fromLTWH(w * 0.10, h * 0.41, w * 0.055, h * 0.21),
+            const Radius.circular(6),
+          ),
+          Paint()..color = const Color(0xFF1E293B),
+        );
+
+        final Path body = Path()
+          ..moveTo(w * 0.15, h * 0.70)
+          ..lineTo(w * 0.15, h * 0.34)
+          ..quadraticBezierTo(w * 0.17, h * 0.28, w * 0.24, h * 0.28)
+          ..lineTo(w * 0.61, h * 0.28)
+          ..lineTo(w * 0.70, h * 0.46)
+          ..lineTo(w * 0.85, h * 0.47)
+          ..quadraticBezierTo(w * 0.89, h * 0.49, w * 0.88, h * 0.70)
+          ..close();
+        canvas.drawPath(body, bodyPaint);
+        canvas.drawPath(body, strokePaint);
+
+        final Path glass = Path()
+          ..moveTo(w * 0.21, h * 0.46)
+          ..lineTo(w * 0.22, h * 0.32)
+          ..lineTo(w * 0.59, h * 0.32)
+          ..lineTo(w * 0.67, h * 0.46)
+          ..close();
+        canvas.drawPath(glass, glassPaint);
+
+        // Chunky black wheel fenders
+        final Paint arch = Paint()
+          ..style = PaintingStyle.stroke
+          ..strokeWidth = 7.0
+          ..color = const Color(0xFF111827);
+        canvas.drawArc(
+          Rect.fromCircle(center: Offset(leftWheelX, wheelY), radius: wheelR + 4),
+          math.pi,
+          math.pi,
+          false,
+          arch,
+        );
+        canvas.drawArc(
+          Rect.fromCircle(center: Offset(rightWheelX, wheelY), radius: wheelR + 4),
+          math.pi,
+          math.pi,
+          false,
+          arch,
+        );
+
+      case CarBodyStyle.luxuryMpv:
+        // Sleek Luxury MPV / Van (Alphard, Zeekr 009, Maxus 9, XPENG X9, Staria)
+        wheelY = h * 0.73;
+        wheelR = h * 0.118;
+        leftWheelX = w * 0.26;
+        rightWheelX = w * 0.76;
+        headlightPos = Offset(w * 0.88, h * 0.56);
+        taillightPos = Offset(w * 0.13, h * 0.50);
+
+        final Path body = Path()
+          ..moveTo(w * 0.13, h * 0.71)
+          ..lineTo(w * 0.13, h * 0.33)
+          ..quadraticBezierTo(w * 0.15, h * 0.26, w * 0.23, h * 0.26)
+          ..lineTo(w * 0.63, h * 0.26)
+          ..quadraticBezierTo(w * 0.73, h * 0.28, w * 0.82, h * 0.48)
+          ..lineTo(w * 0.89, h * 0.53)
+          ..quadraticBezierTo(w * 0.91, h * 0.60, w * 0.89, h * 0.71)
+          ..close();
+        canvas.drawPath(body, bodyPaint);
+        canvas.drawPath(body, strokePaint);
+
+        final Path glass = Path()
+          ..moveTo(w * 0.17, h * 0.47)
+          ..lineTo(w * 0.18, h * 0.31)
+          ..lineTo(w * 0.64, h * 0.31)
+          ..lineTo(w * 0.78, h * 0.47)
+          ..close();
+        canvas.drawPath(glass, glassPaint);
+
+      case CarBodyStyle.evHatchback:
+        // Compact EV / Eco Hatchback (Dolphin, ORA Good Cat, MG4, Swift, Yaris HB)
+        wheelY = h * 0.72;
+        wheelR = h * 0.125;
+        leftWheelX = w * 0.28;
+        rightWheelX = w * 0.72;
+        headlightPos = Offset(w * 0.84, h * 0.57);
+        taillightPos = Offset(w * 0.16, h * 0.54);
+
+        final Path body = Path()
+          ..moveTo(w * 0.16, h * 0.69)
+          ..quadraticBezierTo(w * 0.14, h * 0.50, w * 0.22, h * 0.36)
+          ..quadraticBezierTo(w * 0.34, h * 0.29, w * 0.55, h * 0.30)
+          ..quadraticBezierTo(w * 0.67, h * 0.32, w * 0.75, h * 0.48)
+          ..quadraticBezierTo(w * 0.85, h * 0.51, w * 0.87, h * 0.62)
+          ..quadraticBezierTo(w * 0.87, h * 0.71, w * 0.80, h * 0.71)
+          ..lineTo(w * 0.19, h * 0.71)
+          ..close();
+        canvas.drawPath(body, bodyPaint);
+        canvas.drawPath(body, strokePaint);
+
+        final Path glass = Path()
+          ..moveTo(w * 0.26, h * 0.48)
+          ..quadraticBezierTo(w * 0.32, h * 0.34, w * 0.48, h * 0.34)
+          ..quadraticBezierTo(w * 0.62, h * 0.34, w * 0.70, h * 0.48)
+          ..close();
+        canvas.drawPath(glass, glassPaint);
+
+      case CarBodyStyle.compactSuv:
         wheelY = h * 0.72;
         wheelR = h * 0.125;
         leftWheelX = w * 0.27;
@@ -665,7 +785,6 @@ class LauncherCharacterPainter extends CustomPainter {
         canvas.drawPath(body, bodyPaint);
         canvas.drawPath(body, strokePaint);
 
-        // Roof rail
         canvas.drawLine(
           Offset(w * 0.28, h * 0.29),
           Offset(w * 0.60, h * 0.29),
@@ -683,7 +802,7 @@ class LauncherCharacterPainter extends CustomPainter {
           ..close();
         canvas.drawPath(glass, glassPaint);
 
-      case LauncherCharacter.supercar:
+      case CarBodyStyle.supercar:
         wheelY = h * 0.72;
         wheelR = h * 0.118;
         leftWheelX = w * 0.26;
@@ -691,7 +810,6 @@ class LauncherCharacterPainter extends CustomPainter {
         headlightPos = Offset(w * 0.88, h * 0.61);
         taillightPos = Offset(w * 0.12, h * 0.57);
 
-        // Rear spoiler wing
         final Path wing = Path()
           ..moveTo(w * 0.11, h * 0.46)
           ..lineTo(w * 0.22, h * 0.48)
@@ -719,9 +837,7 @@ class LauncherCharacterPainter extends CustomPainter {
           ..close();
         canvas.drawPath(glass, glassPaint);
 
-      case LauncherCharacter.sportSedan:
-      default:
-        // Sleek Fastback Sport EV Sedan (inspired by top reference screenshot!)
+      case CarBodyStyle.sportSedan:
         wheelY = h * 0.72;
         wheelR = h * 0.12;
         leftWheelX = w * 0.27;
@@ -749,7 +865,6 @@ class LauncherCharacterPainter extends CustomPainter {
         canvas.drawPath(glass, glassPaint);
     }
 
-    // Subtle glossy body crease line
     canvas.drawLine(
       Offset(w * 0.20, h * 0.57),
       Offset(w * 0.80, h * 0.58),
@@ -758,12 +873,205 @@ class LauncherCharacterPainter extends CustomPainter {
         ..strokeWidth = 1.6,
     );
 
-    // Glowing LED Headlight + Night Beam
+    _drawLightsAndBeams(canvas, size, headlightPos, taillightPos);
+    _drawSpinningWheel(canvas, Offset(leftWheelX, wheelY), wheelR);
+    _drawSpinningWheel(canvas, Offset(rightWheelX, wheelY), wheelR);
+  }
+
+  /// Bespoke Chery Q EV silhouette modeled directly from chery-thailand.com/models/chery-q:
+  /// Rounded 5-door EV crossover, shark-fin antenna, rear spoiler, signature floating
+  /// C-pillar with 'Q' badge, oval LED lights, flush door handles, dark rocker skirt
+  /// with CHERY plate, black wheel arches & spinning 4-petal black aero EV wheels!
+  void _paintBespokeCheryQ(
+    Canvas canvas,
+    Size size,
+    Paint bodyPaint,
+    Paint strokePaint,
+    Paint glassPaint,
+  ) {
+    final double w = size.width;
+    final double h = size.height;
+
+    final double wheelY = h * 0.72;
+    final double wheelR = h * 0.142;
+    final double leftWheelX = w * 0.275;
+    final double rightWheelX = w * 0.735;
+
+    // 1. Shark-fin antenna on roof
+    final Path sharkFin = Path()
+      ..moveTo(w * 0.24, h * 0.305)
+      ..lineTo(w * 0.275, h * 0.265)
+      ..lineTo(w * 0.305, h * 0.302)
+      ..close();
+    canvas.drawPath(sharkFin, bodyPaint);
+
+    // 2. Main Chery Q rounded crossover body silhouette
+    final Path body = Path()
+      ..moveTo(w * 0.14, h * 0.69)
+      ..quadraticBezierTo(w * 0.115, h * 0.58, w * 0.155, h * 0.45)
+      ..lineTo(w * 0.20, h * 0.345)
+      // Sporty rear roof spoiler notch
+      ..lineTo(w * 0.185, h * 0.325)
+      ..quadraticBezierTo(w * 0.25, h * 0.295, w * 0.44, h * 0.295)
+      ..quadraticBezierTo(w * 0.57, h * 0.30, w * 0.68, h * 0.45)
+      // Front hood slope
+      ..quadraticBezierTo(w * 0.80, h * 0.47, w * 0.865, h * 0.525)
+      ..quadraticBezierTo(w * 0.90, h * 0.585, w * 0.875, h * 0.695)
+      ..lineTo(w * 0.83, h * 0.73)
+      ..lineTo(w * 0.18, h * 0.73)
+      ..close();
+    canvas.drawPath(body, bodyPaint);
+    canvas.drawPath(body, strokePaint);
+
+    // 3. Dark textured lower rocker skirt + CHERY badge
+    final Path skirt = Path()
+      ..moveTo(w * 0.33, h * 0.665)
+      ..lineTo(w * 0.675, h * 0.665)
+      ..lineTo(w * 0.69, h * 0.73)
+      ..lineTo(w * 0.32, h * 0.73)
+      ..close();
+    canvas.drawPath(skirt, Paint()..color = const Color(0xFF1F242D));
+
+    // Tiny 'CHERY' silver tag on lower front skirt
+    canvas.drawRRect(
+      RRect.fromRectAndRadius(
+        Rect.fromLTWH(w * 0.57, h * 0.692, w * 0.068, h * 0.022),
+        const Radius.circular(3),
+      ),
+      Paint()..color = const Color(0xFFD6DCE5),
+    );
+
+    // 4. Floating black rear C-pillar trim + body-colored Q badge island!
+    final Path blackPillar = Path()
+      ..moveTo(w * 0.195, h * 0.46)
+      ..lineTo(w * 0.23, h * 0.34)
+      ..lineTo(w * 0.34, h * 0.34)
+      ..lineTo(w * 0.31, h * 0.465)
+      ..close();
+    canvas.drawPath(blackPillar, Paint()..color = const Color(0xFF151922));
+
+    // White/body-colored floating C-pillar panel with signature 'Q' emblem!
+    final Path qIsland = Path()
+      ..moveTo(w * 0.215, h * 0.425)
+      ..lineTo(w * 0.245, h * 0.345)
+      ..lineTo(w * 0.315, h * 0.345)
+      ..lineTo(w * 0.295, h * 0.425)
+      ..close();
+    canvas.drawPath(qIsland, bodyPaint);
+
+    final TextPainter qPainter = TextPainter(
+      text: const TextSpan(
+        text: 'Q',
+        style: TextStyle(
+          fontSize: 12,
+          fontWeight: FontWeight.w900,
+          color: Color(0xFF111827),
+        ),
+      ),
+      textDirection: TextDirection.ltr,
+    )..layout();
+    qPainter.paint(
+      canvas,
+      Offset(w * 0.265 - qPainter.width / 2, h * 0.385 - qPainter.height / 2),
+    );
+
+    // 5. Tinted side windows (front + rear) + B-pillar
+    final Path windows = Path()
+      ..moveTo(w * 0.315, h * 0.462)
+      ..lineTo(w * 0.345, h * 0.335)
+      ..lineTo(w * 0.52, h * 0.335)
+      ..quadraticBezierTo(w * 0.585, h * 0.345, w * 0.655, h * 0.462)
+      ..close();
+    canvas.drawPath(windows, glassPaint);
+
+    // Gloss black B-pillar divider
+    canvas.drawLine(
+      Offset(w * 0.475, h * 0.335),
+      Offset(w * 0.472, h * 0.465),
+      Paint()
+        ..color = const Color(0xFF0F172A)
+        ..strokeWidth = 4.5,
+    );
+
+    // 6. Side mirror + flush door handles + front fender accent
+    canvas.drawOval(
+      Rect.fromCenter(
+        center: Offset(w * 0.625, h * 0.462),
+        width: w * 0.048,
+        height: h * 0.048,
+      ),
+      bodyPaint,
+    );
+    final Paint handlePaint = Paint()
+      ..color = Colors.black.withValues(alpha: 0.32)
+      ..strokeWidth = 2.6
+      ..strokeCap = StrokeCap.round;
+    canvas.drawLine(
+      Offset(w * 0.36, h * 0.515),
+      Offset(w * 0.41, h * 0.515),
+      handlePaint,
+    );
+    canvas.drawLine(
+      Offset(w * 0.51, h * 0.520),
+      Offset(w * 0.56, h * 0.520),
+      handlePaint,
+    );
+    // Fender charging/camera badge
+    canvas.drawRRect(
+      RRect.fromRectAndRadius(
+        Rect.fromCenter(
+          center: Offset(w * 0.69, h * 0.525),
+          width: 14,
+          height: 6,
+        ),
+        const Radius.circular(3),
+      ),
+      Paint()..color = const Color(0xFF1E293B),
+    );
+
+    // 7. Signature Chery Q rounded oval LED headlight + rear taillight
+    final Offset headlightPos = Offset(w * 0.855, h * 0.555);
+    final Offset taillightPos = Offset(w * 0.145, h * 0.535);
+    _drawLightsAndBeams(canvas, size, headlightPos, taillightPos, ovalStyle: true);
+
+    // 8. Black rounded SUV-style wheel arch cladding
+    final Paint archPaint = Paint()
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = 6.5
+      ..color = const Color(0xFF1A1F28);
+    canvas.drawArc(
+      Rect.fromCircle(center: Offset(leftWheelX, wheelY), radius: wheelR + 3.5),
+      math.pi * 0.96,
+      math.pi * 1.08,
+      false,
+      archPaint,
+    );
+    canvas.drawArc(
+      Rect.fromCircle(center: Offset(rightWheelX, wheelY), radius: wheelR + 3.5),
+      math.pi * 0.96,
+      math.pi * 1.08,
+      false,
+      archPaint,
+    );
+
+    // 9. Signature Chery Q 4-petal black geometric aero EV wheels!
+    _drawCheryAeroWheel(canvas, Offset(leftWheelX, wheelY), wheelR);
+    _drawCheryAeroWheel(canvas, Offset(rightWheelX, wheelY), wheelR);
+  }
+
+  void _drawLightsAndBeams(
+    Canvas canvas,
+    Size size,
+    Offset headlightPos,
+    Offset taillightPos, {
+    bool ovalStyle = false,
+  }) {
+    final double w = size.width;
     if (isDarkSurface || _isMoving) {
       final Path beam = Path()
-        ..moveTo(headlightPos.dx, headlightPos.dy - 5)
-        ..lineTo(w * 1.04, headlightPos.dy - 22)
-        ..lineTo(w * 1.04, headlightPos.dy + 22)
+        ..moveTo(headlightPos.dx, headlightPos.dy - 6)
+        ..lineTo(w * 1.04, headlightPos.dy - 24)
+        ..lineTo(w * 1.04, headlightPos.dy + 24)
         ..lineTo(headlightPos.dx, headlightPos.dy + 6)
         ..close();
       canvas.drawPath(
@@ -773,32 +1081,123 @@ class LauncherCharacterPainter extends CustomPainter {
             begin: Alignment.centerLeft,
             end: Alignment.centerRight,
             colors: <Color>[
-              const Color(0xFFE0F2FE).withValues(alpha: isDarkSurface ? 0.48 : 0.20),
+              const Color(0xFFE0F2FE).withValues(
+                alpha: isDarkSurface ? 0.50 : 0.22,
+              ),
               Colors.transparent,
             ],
-          ).createShader(Rect.fromLTWH(headlightPos.dx, headlightPos.dy - 24, w * 0.2, 48)),
+          ).createShader(
+            Rect.fromLTWH(headlightPos.dx, headlightPos.dy - 24, w * 0.22, 48),
+          ),
       );
     }
-    canvas.drawRRect(
-      RRect.fromRectAndRadius(
-        Rect.fromCenter(center: headlightPos, width: 14, height: 6),
-        const Radius.circular(3),
-      ),
-      Paint()..color = const Color(0xFFE0F2FE),
+
+    if (ovalStyle) {
+      // Cute rounded Chery Q oval LED headlight housing
+      canvas.drawOval(
+        Rect.fromCenter(center: headlightPos, width: 20, height: 12),
+        Paint()..color = const Color(0xFF1E293B),
+      );
+      canvas.drawOval(
+        Rect.fromCenter(center: headlightPos, width: 14, height: 8),
+        Paint()..color = const Color(0xFFF8FAFC),
+      );
+      // Rounded Chery Q rear LED taillight
+      canvas.drawOval(
+        Rect.fromCenter(center: taillightPos, width: 13, height: 16),
+        Paint()..color = const Color(0xFF1F242D),
+      );
+      canvas.drawOval(
+        Rect.fromCenter(center: taillightPos, width: 9, height: 11),
+        Paint()..color = const Color(0xFFEF4444),
+      );
+    } else {
+      canvas.drawRRect(
+        RRect.fromRectAndRadius(
+          Rect.fromCenter(center: headlightPos, width: 14, height: 6),
+          const Radius.circular(3),
+        ),
+        Paint()..color = const Color(0xFFE0F2FE),
+      );
+      canvas.drawRRect(
+        RRect.fromRectAndRadius(
+          Rect.fromCenter(center: taillightPos, width: 11, height: 6),
+          const Radius.circular(3),
+        ),
+        Paint()..color = const Color(0xFFEF4444),
+      );
+    }
+  }
+
+  /// Chery Q signature gloss-black 4-petal geometric aero EV wheel that rotates with speed.
+  void _drawCheryAeroWheel(Canvas canvas, Offset center, double radius) {
+    canvas.drawCircle(
+      center,
+      radius + 2.5,
+      Paint()..color = const Color(0xFF0B0E14),
+    );
+    // Tire sidewall
+    canvas.drawCircle(
+      center,
+      radius,
+      Paint()..color = const Color(0xFF1A1F29),
+    );
+    // Outer metallic rim lip
+    final double rimR = radius * 0.72;
+    canvas.drawCircle(
+      center,
+      rimR,
+      Paint()..color = const Color(0xFF0F131B),
     );
 
-    // Glowing Red LED Taillight
+    // Rotating 4-petal aero design (matches Chery Q wheel in reference photo!)
+    canvas.save();
+    canvas.translate(center.dx, center.dy);
+    canvas.rotate(wheelPhase);
+
+    final Paint silverWindow = Paint()..color = const Color(0xFFD8DEE8);
+    for (int i = 0; i < 4; i++) {
+      final double a = i * (math.pi / 2);
+      canvas.save();
+      canvas.rotate(a);
+      canvas.drawRRect(
+        RRect.fromRectAndRadius(
+          Rect.fromCenter(
+            center: Offset(0, -rimR * 0.62),
+            width: rimR * 0.42,
+            height: rimR * 0.42,
+          ),
+          const Radius.circular(4),
+        ),
+        silverWindow,
+      );
+      canvas.restore();
+    }
+
+    // Center glossy aero plate with diagonal silver speed accent lines
     canvas.drawRRect(
       RRect.fromRectAndRadius(
-        Rect.fromCenter(center: taillightPos, width: 11, height: 6),
-        const Radius.circular(3),
+        Rect.fromCenter(
+          center: Offset.zero,
+          width: rimR * 1.12,
+          height: rimR * 0.88,
+        ),
+        const Radius.circular(6),
       ),
-      Paint()..color = const Color(0xFFEF4444),
+      Paint()..color = const Color(0xFF151B26),
     );
-
-    // Independently Spinning Metallic Alloy Wheels!
-    _drawSpinningWheel(canvas, Offset(leftWheelX, wheelY), wheelR);
-    _drawSpinningWheel(canvas, Offset(rightWheelX, wheelY), wheelR);
+    final Paint stripe = Paint()
+      ..color = Colors.white.withValues(alpha: 0.45)
+      ..strokeWidth = 1.4;
+    for (double offset = -rimR * 0.35; offset <= rimR * 0.35; offset += 5.5) {
+      canvas.drawLine(
+        Offset(offset - 5, -rimR * 0.30),
+        Offset(offset + 5, rimR * 0.30),
+        stripe,
+      );
+    }
+    canvas.drawCircle(Offset.zero, rimR * 0.16, Paint()..color = const Color(0xFFE2E8F0));
+    canvas.restore();
   }
 
   void _drawSpinningWheel(Canvas canvas, Offset center, double radius) {
@@ -1258,6 +1657,7 @@ class LauncherCharacterPainter extends CustomPainter {
   @override
   bool shouldRepaint(covariant LauncherCharacterPainter oldDelegate) {
     return oldDelegate.character != character ||
+        oldDelegate.carModel.id != carModel.id ||
         oldDelegate.carColor != carColor ||
         oldDelegate.glowColor != glowColor ||
         oldDelegate.isDarkSurface != isDarkSurface ||

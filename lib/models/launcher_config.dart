@@ -3,12 +3,12 @@ import 'dart:convert';
 import 'package:flutter/material.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
-/// Selectable centerpiece character shown on the 3D Launcher compass stage.
+import 'thai_car_catalog.dart';
+
+/// Selectable centerpiece category/mascot shown on the 3D Launcher compass stage.
 enum LauncherCharacter {
-  sportSedan,
-  pickup4x4,
-  suvEv,
-  supercar,
+  /// Any selected real-world Thailand car model from [ThaiCarCatalog] (default: Chery Q).
+  car,
   shibaInu,
   orangeCat,
   panda,
@@ -16,24 +16,13 @@ enum LauncherCharacter {
 }
 
 extension LauncherCharacterX on LauncherCharacter {
-  bool get isVehicle =>
-      this == LauncherCharacter.sportSedan ||
-      this == LauncherCharacter.pickup4x4 ||
-      this == LauncherCharacter.suvEv ||
-      this == LauncherCharacter.supercar;
-
+  bool get isVehicle => this == LauncherCharacter.car;
   bool get isAnimal => !isVehicle;
 
   String get displayName {
     switch (this) {
-      case LauncherCharacter.sportSedan:
-        return 'เก๋งสปอร์ต EV';
-      case LauncherCharacter.pickup4x4:
-        return 'กระบะ 4x4';
-      case LauncherCharacter.suvEv:
-        return 'รถ SUV';
-      case LauncherCharacter.supercar:
-        return 'ซูเปอร์คาร์';
+      case LauncherCharacter.car:
+        return 'รถยนต์';
       case LauncherCharacter.shibaInu:
         return 'น้องชิบะ';
       case LauncherCharacter.orangeCat:
@@ -42,24 +31,6 @@ extension LauncherCharacterX on LauncherCharacter {
         return 'น้องแพนด้า';
       case LauncherCharacter.bunny:
         return 'น้องกระต่าย';
-    }
-  }
-
-  IconData get icon {
-    switch (this) {
-      case LauncherCharacter.sportSedan:
-        return Icons.directions_car_filled_rounded;
-      case LauncherCharacter.pickup4x4:
-        return Icons.local_shipping_rounded;
-      case LauncherCharacter.suvEv:
-        return Icons.airport_shuttle_rounded;
-      case LauncherCharacter.supercar:
-        return Icons.electric_car_rounded;
-      case LauncherCharacter.shibaInu:
-      case LauncherCharacter.orangeCat:
-      case LauncherCharacter.panda:
-      case LauncherCharacter.bunny:
-        return Icons.pets_rounded;
     }
   }
 }
@@ -92,33 +63,26 @@ extension LauncherBackdropX on LauncherBackdrop {
 
 class LauncherConfig {
   const LauncherConfig({
-    this.character = LauncherCharacter.pickup4x4,
+    this.character = LauncherCharacter.car,
+    this.carModelId = ThaiCarCatalog.defaultCarId,
     this.backdrop = LauncherBackdrop.autoDayNight,
-    this.carColorValue = 0xFFF8FAFC,
+    this.carColorValue = 0xFFDDD4C1, // Official Chery Q Creamy Beige default!
     this.glowColorValue = 0xFF34D399,
     this.showWeather = true,
     this.showTripStats = true,
   });
 
   final LauncherCharacter character;
+  final String carModelId;
   final LauncherBackdrop backdrop;
   final int carColorValue;
   final int glowColorValue;
   final bool showWeather;
   final bool showTripStats;
 
+  ThaiCarModel get carModel => ThaiCarCatalog.byId(carModelId);
   Color get carColor => Color(carColorValue);
   Color get glowColor => Color(glowColorValue);
-
-  static const List<({String name, int value})> carColorPresets =
-      <({String name, int value})>[
-    (name: 'ขาวมุก', value: 0xFFF8FAFC),
-    (name: 'ดำเงา', value: 0xFF1E293B),
-    (name: 'น้ำเงิน', value: 0xFF2563EB),
-    (name: 'แดงสปอร์ต', value: 0xFFDC2626),
-    (name: 'เขียวมิ้นต์', value: 0xFF10B981),
-    (name: 'บรอนซ์เงิน', value: 0xFF94A3B8),
-  ];
 
   static const List<({String name, int value})> glowColorPresets =
       <({String name, int value})>[
@@ -132,6 +96,7 @@ class LauncherConfig {
 
   LauncherConfig copyWith({
     LauncherCharacter? character,
+    String? carModelId,
     LauncherBackdrop? backdrop,
     int? carColorValue,
     int? glowColorValue,
@@ -140,6 +105,7 @@ class LauncherConfig {
   }) {
     return LauncherConfig(
       character: character ?? this.character,
+      carModelId: carModelId ?? this.carModelId,
       backdrop: backdrop ?? this.backdrop,
       carColorValue: carColorValue ?? this.carColorValue,
       glowColorValue: glowColorValue ?? this.glowColorValue,
@@ -150,6 +116,7 @@ class LauncherConfig {
 
   Map<String, dynamic> toJson() => <String, dynamic>{
         'character': character.name,
+        'carModelId': carModelId,
         'backdrop': backdrop.name,
         'carColorValue': carColorValue,
         'glowColorValue': glowColorValue,
@@ -160,9 +127,11 @@ class LauncherConfig {
   static LauncherConfig fromJson(Map<String, dynamic> json) {
     final String charName = json['character'] as String? ?? '';
     final String bgName = json['backdrop'] as String? ?? '';
+
+    // Migrate legacy v1.5.0 vehicle enum names gracefully to car + Chery Q.
     final LauncherCharacter character = LauncherCharacter.values.firstWhere(
       (LauncherCharacter c) => c.name == charName,
-      orElse: () => LauncherCharacter.pickup4x4,
+      orElse: () => LauncherCharacter.car,
     );
     final LauncherBackdrop backdrop = LauncherBackdrop.values.firstWhere(
       (LauncherBackdrop b) => b.name == bgName,
@@ -170,8 +139,10 @@ class LauncherConfig {
     );
     return LauncherConfig(
       character: character,
+      carModelId:
+          (json['carModelId'] as String?) ?? ThaiCarCatalog.defaultCarId,
       backdrop: backdrop,
-      carColorValue: (json['carColorValue'] as num?)?.toInt() ?? 0xFFF8FAFC,
+      carColorValue: (json['carColorValue'] as num?)?.toInt() ?? 0xFFDDD4C1,
       glowColorValue: (json['glowColorValue'] as num?)?.toInt() ?? 0xFF34D399,
       showWeather: json['showWeather'] as bool? ?? true,
       showTripStats: json['showTripStats'] as bool? ?? true,
@@ -181,7 +152,7 @@ class LauncherConfig {
 
 /// Persists [LauncherConfig] in SharedPreferences and notifies listeners live.
 class LauncherConfigStore {
-  static const String _prefsKey = 'gocar_launcher_config_v1';
+  static const String _prefsKey = 'gocar_launcher_config_v2';
 
   final ValueNotifier<LauncherConfig> config =
       ValueNotifier<LauncherConfig>(const LauncherConfig());
@@ -199,7 +170,7 @@ class LauncherConfigStore {
           jsonDecode(raw) as Map<String, dynamic>;
       config.value = LauncherConfig.fromJson(decoded);
     } catch (_) {
-      // Keep default config if corrupted.
+      // Keep default Chery Q config if corrupted.
     }
   }
 

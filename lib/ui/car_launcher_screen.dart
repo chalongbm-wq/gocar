@@ -6,6 +6,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/scheduler.dart';
 
 import '../models/launcher_config.dart';
+import '../models/thai_car_catalog.dart';
 import '../services/driving_state_service.dart';
 import '../services/gocar_audio_handler.dart';
 import '../services/weather_service.dart';
@@ -339,6 +340,7 @@ class _CarLauncherScreenState extends State<CarLauncherScreen>
                                                   painter:
                                                       LauncherCharacterPainter(
                                                     character: cfg.character,
+                                                    carModel: cfg.carModel,
                                                     carColor: cfg.carColor,
                                                     glowColor: cfg.glowColor,
                                                     isDarkSurface: darkSurface,
@@ -347,6 +349,109 @@ class _CarLauncherScreenState extends State<CarLauncherScreen>
                                                     ambientPhase:
                                                         _ambientController.value,
                                                     tapBounce: bounce,
+                                                  ),
+                                                ),
+                                              ),
+                                              // Subtle brand/model badge pill centered below stage
+                                              Positioned(
+                                                bottom: 10,
+                                                child: InkWell(
+                                                  borderRadius:
+                                                      BorderRadius.circular(14),
+                                                  onTap: _openCustomizerSheet,
+                                                  child: Container(
+                                                    padding:
+                                                        const EdgeInsets.symmetric(
+                                                      horizontal: 10,
+                                                      vertical: 4,
+                                                    ),
+                                                    decoration: BoxDecoration(
+                                                      color: darkSurface
+                                                          ? Colors.black
+                                                              .withValues(
+                                                                alpha: 0.48,
+                                                              )
+                                                          : Colors.white
+                                                              .withValues(
+                                                                alpha: 0.72,
+                                                              ),
+                                                      borderRadius:
+                                                          BorderRadius.circular(
+                                                            14,
+                                                          ),
+                                                      border: Border.all(
+                                                        color: darkSurface
+                                                            ? cfg.glowColor
+                                                                .withValues(
+                                                                  alpha: 0.45,
+                                                                )
+                                                            : Colors.black12,
+                                                      ),
+                                                    ),
+                                                    child: Row(
+                                                      mainAxisSize:
+                                                          MainAxisSize.min,
+                                                      children: <Widget>[
+                                                        Text(
+                                                          cfg.character.isVehicle
+                                                              ? cfg.carModel
+                                                                  .fullName
+                                                              : cfg.character
+                                                                  .displayName,
+                                                          style: TextStyle(
+                                                            fontSize: 11,
+                                                            fontWeight:
+                                                                FontWeight.w700,
+                                                            color: fgPrimary,
+                                                          ),
+                                                        ),
+                                                        if (cfg.character
+                                                            .isVehicle) ...<Widget>[
+                                                          const SizedBox(
+                                                            width: 5,
+                                                          ),
+                                                          Container(
+                                                            padding:
+                                                                const EdgeInsets
+                                                                    .symmetric(
+                                                              horizontal: 5,
+                                                              vertical: 1,
+                                                            ),
+                                                            decoration:
+                                                                BoxDecoration(
+                                                              color: ThaiCarCatalog
+                                                                  .powertrainColor(
+                                                                    cfg.carModel
+                                                                        .powertrain,
+                                                                  )
+                                                                  .withValues(
+                                                                    alpha: 0.18,
+                                                                  ),
+                                                              borderRadius:
+                                                                  BorderRadius
+                                                                      .circular(
+                                                                        6,
+                                                                      ),
+                                                            ),
+                                                            child: Text(
+                                                              cfg.carModel
+                                                                  .powertrain,
+                                                              style: TextStyle(
+                                                                fontSize: 9,
+                                                                fontWeight:
+                                                                    FontWeight
+                                                                        .w800,
+                                                                color: ThaiCarCatalog
+                                                                    .powertrainColor(
+                                                                      cfg.carModel
+                                                                          .powertrain,
+                                                                    ),
+                                                              ),
+                                                            ),
+                                                          ),
+                                                        ],
+                                                      ],
+                                                    ),
                                                   ),
                                                 ),
                                               ),
@@ -816,291 +921,523 @@ class _CarLauncherScreenState extends State<CarLauncherScreen>
 
   Future<void> _openCustomizerSheet() async {
     final bool isDark = Theme.of(context).brightness == Brightness.dark;
+    String selectedBrand = '';
+    String carSearchQuery = '';
+    final TextEditingController carSearchCtrl = TextEditingController();
+
     await showModalBottomSheet<void>(
       context: context,
       isScrollControlled: true,
       showDragHandle: true,
       backgroundColor: isDark ? const Color(0xFF0E1627) : Colors.white,
       builder: (BuildContext ctx) {
-        return ValueListenableBuilder<LauncherConfig>(
-          valueListenable: widget.configStore.config,
-          builder: (BuildContext context, LauncherConfig cfg, _) {
-            return DraggableScrollableSheet(
-              expand: false,
-              initialChildSize: 0.78,
-              minChildSize: 0.45,
-              maxChildSize: 0.92,
-              builder: (_, ScrollController scrollController) {
-                return ListView(
-                  controller: scrollController,
-                  padding: const EdgeInsets.fromLTRB(20, 0, 20, 28),
-                  children: <Widget>[
-                    Row(
+        return StatefulBuilder(
+          builder: (BuildContext context, StateSetter setSheetState) {
+            return ValueListenableBuilder<LauncherConfig>(
+              valueListenable: widget.configStore.config,
+              builder: (BuildContext context, LauncherConfig cfg, _) {
+                final List<ThaiCarModel> filteredModels = ThaiCarCatalog.search(
+                  brand: selectedBrand,
+                  query: carSearchQuery,
+                );
+
+                return DraggableScrollableSheet(
+                  expand: false,
+                  initialChildSize: 0.84,
+                  minChildSize: 0.50,
+                  maxChildSize: 0.95,
+                  builder: (_, ScrollController scrollController) {
+                    return ListView(
+                      controller: scrollController,
+                      padding: const EdgeInsets.fromLTRB(20, 0, 20, 28),
                       children: <Widget>[
-                        const Icon(
-                          Icons.auto_awesome_rounded,
-                          color: Color(0xFF10B981),
-                        ),
-                        const SizedBox(width: 8),
-                        const Expanded(
-                          child: Text(
-                            'ปรับแต่ง GoCar Launcher',
-                            style: TextStyle(
-                              fontSize: 19,
-                              fontWeight: FontWeight.w800,
+                        Row(
+                          children: <Widget>[
+                            const Icon(
+                              Icons.auto_awesome_rounded,
+                              color: Color(0xFF10B981),
                             ),
-                          ),
-                        ),
-                        FilledButton.tonalIcon(
-                          onPressed: () {
-                            setState(() {
-                              _testDrivePreview = !_testDrivePreview;
-                            });
-                          },
-                          icon: Icon(
-                            _testDrivePreview
-                                ? Icons.stop_rounded
-                                : Icons.play_arrow_rounded,
-                            size: 18,
-                          ),
-                          label: Text(
-                            _testDrivePreview ? 'หยุดทดลอง' : 'ทดลองวิ่ง',
-                          ),
-                        ),
-                      ],
-                    ),
-                    const SizedBox(height: 16),
-
-                    // Section 1: Cars
-                    const Text(
-                      'เลือกรถของคุณ (ล้อหมุนตามความเร็วรถ)',
-                      style: TextStyle(fontWeight: FontWeight.w700),
-                    ),
-                    const SizedBox(height: 8),
-                    Wrap(
-                      spacing: 8,
-                      runSpacing: 8,
-                      children: LauncherCharacter.values
-                          .where((LauncherCharacter c) => c.isVehicle)
-                          .map((LauncherCharacter c) {
-                        return ChoiceChip(
-                          avatar: Icon(c.icon, size: 17),
-                          label: Text(c.displayName),
-                          selected: cfg.character == c,
-                          onSelected: (_) => widget.configStore.update(
-                            cfg.copyWith(character: c),
-                          ),
-                        );
-                      }).toList(),
-                    ),
-
-                    const SizedBox(height: 16),
-
-                    // Section 2: Cute Animated Animals
-                    const Text(
-                      'หรือเลือกสัตว์น่ารัก (วิ่ง/กระโดดขยับตัวตอนขับ)',
-                      style: TextStyle(fontWeight: FontWeight.w700),
-                    ),
-                    const SizedBox(height: 8),
-                    Wrap(
-                      spacing: 8,
-                      runSpacing: 8,
-                      children: LauncherCharacter.values
-                          .where((LauncherCharacter c) => c.isAnimal)
-                          .map((LauncherCharacter c) {
-                        return ChoiceChip(
-                          avatar: const Icon(Icons.pets_rounded, size: 16),
-                          label: Text(c.displayName),
-                          selected: cfg.character == c,
-                          onSelected: (_) => widget.configStore.update(
-                            cfg.copyWith(character: c),
-                          ),
-                        );
-                      }).toList(),
-                    ),
-
-                    if (cfg.character.isVehicle) ...<Widget>[
-                      const SizedBox(height: 16),
-                      const Text(
-                        'สีตัวถังรถ',
-                        style: TextStyle(fontWeight: FontWeight.w700),
-                      ),
-                      const SizedBox(height: 8),
-                      Wrap(
-                        spacing: 10,
-                        runSpacing: 10,
-                        children: LauncherConfig.carColorPresets.map((preset) {
-                          final bool selected =
-                              cfg.carColorValue == preset.value;
-                          return InkWell(
-                            borderRadius: BorderRadius.circular(20),
-                            onTap: () => widget.configStore.update(
-                              cfg.copyWith(carColorValue: preset.value),
-                            ),
-                            child: Container(
-                              padding: const EdgeInsets.symmetric(
-                                horizontal: 10,
-                                vertical: 6,
-                              ),
-                              decoration: BoxDecoration(
-                                borderRadius: BorderRadius.circular(20),
-                                border: Border.all(
-                                  color: selected
-                                      ? const Color(0xFF10B981)
-                                      : Colors.grey.withValues(alpha: 0.35),
-                                  width: selected ? 2 : 1,
+                            const SizedBox(width: 8),
+                            const Expanded(
+                              child: Text(
+                                'ปรับแต่ง GoCar Launcher',
+                                style: TextStyle(
+                                  fontSize: 19,
+                                  fontWeight: FontWeight.w800,
                                 ),
                               ),
-                              child: Row(
-                                mainAxisSize: MainAxisSize.min,
-                                children: <Widget>[
-                                  Container(
-                                    width: 16,
-                                    height: 16,
-                                    decoration: BoxDecoration(
-                                      color: Color(preset.value),
-                                      shape: BoxShape.circle,
-                                      border: Border.all(
-                                        color: Colors.black26,
+                            ),
+                            FilledButton.tonalIcon(
+                              onPressed: () {
+                                setState(() {
+                                  _testDrivePreview = !_testDrivePreview;
+                                });
+                                setSheetState(() {});
+                              },
+                              icon: Icon(
+                                _testDrivePreview
+                                    ? Icons.stop_rounded
+                                    : Icons.play_arrow_rounded,
+                                size: 18,
+                              ),
+                              label: Text(
+                                _testDrivePreview ? 'หยุดทดลอง' : 'ทดลองวิ่ง',
+                              ),
+                            ),
+                          ],
+                        ),
+                        const SizedBox(height: 14),
+
+                        // Mode Toggle: All Thailand Cars vs Cute Animated Animals
+                        SizedBox(
+                          width: double.infinity,
+                          child: SegmentedButton<bool>(
+                            segments: const <ButtonSegment<bool>>[
+                              ButtonSegment<bool>(
+                                value: true,
+                                icon: Icon(Icons.directions_car_rounded),
+                                label: Text('รถยนต์ (ทุกค่ายในไทย)'),
+                              ),
+                              ButtonSegment<bool>(
+                                value: false,
+                                icon: Icon(Icons.pets_rounded),
+                                label: Text('สัตว์น่ารัก'),
+                              ),
+                            ],
+                            selected: <bool>{cfg.character.isVehicle},
+                            onSelectionChanged: (Set<bool> sel) {
+                              final bool pickCar = sel.first;
+                              widget.configStore.update(
+                                cfg.copyWith(
+                                  character: pickCar
+                                      ? LauncherCharacter.car
+                                      : LauncherCharacter.shibaInu,
+                                ),
+                              );
+                            },
+                          ),
+                        ),
+                        const SizedBox(height: 14),
+
+                        if (cfg.character.isVehicle) ...<Widget>[
+                          // Search Car Brand or Model
+                          TextField(
+                            controller: carSearchCtrl,
+                            onChanged: (String v) =>
+                                setSheetState(() => carSearchQuery = v),
+                            decoration: InputDecoration(
+                              hintText:
+                                  'ค้นหายี่ห้อ/รุ่นรถ เช่น Chery Q, BYD, Toyota, Honda...',
+                              prefixIcon:
+                                  const Icon(Icons.search_rounded, size: 20),
+                              suffixIcon: carSearchQuery.isNotEmpty
+                                  ? IconButton(
+                                      icon: const Icon(
+                                        Icons.close_rounded,
+                                        size: 18,
                                       ),
+                                      onPressed: () {
+                                        carSearchCtrl.clear();
+                                        setSheetState(
+                                          () => carSearchQuery = '',
+                                        );
+                                      },
+                                    )
+                                  : null,
+                              filled: true,
+                              fillColor: isDark
+                                  ? const Color(0xFF151F33)
+                                  : const Color(0xFFF1F5F9),
+                              contentPadding:
+                                  const EdgeInsets.symmetric(vertical: 0),
+                              border: OutlineInputBorder(
+                                borderRadius: BorderRadius.circular(18),
+                                borderSide: BorderSide.none,
+                              ),
+                            ),
+                          ),
+                          const SizedBox(height: 10),
+
+                          // Brand Filter Chips (20+ Thailand Brands)
+                          SizedBox(
+                            height: 38,
+                            child: ListView(
+                              scrollDirection: Axis.horizontal,
+                              children: <Widget>[
+                                Padding(
+                                  padding: const EdgeInsets.only(right: 6),
+                                  child: ChoiceChip(
+                                    label: Text(
+                                      'ทุกค่าย (${ThaiCarCatalog.models.length})',
+                                      style: const TextStyle(fontSize: 12),
+                                    ),
+                                    selected: selectedBrand.isEmpty,
+                                    showCheckmark: false,
+                                    onSelected: (_) => setSheetState(
+                                      () => selectedBrand = '',
                                     ),
                                   ),
-                                  const SizedBox(width: 6),
-                                  Text(
-                                    preset.name,
-                                    style: const TextStyle(fontSize: 12),
-                                  ),
-                                ],
-                              ),
-                            ),
-                          );
-                        }).toList(),
-                      ),
-                    ],
-
-                    const SizedBox(height: 16),
-                    Text(
-                      cfg.character.isVehicle
-                          ? 'สีไฟวงเข็มทิศ 3 มิติ'
-                          : 'สีไฟวงเข็มทิศ & ผ้าพันคอน้อง',
-                      style: const TextStyle(fontWeight: FontWeight.w700),
-                    ),
-                    const SizedBox(height: 8),
-                    Wrap(
-                      spacing: 10,
-                      runSpacing: 10,
-                      children: LauncherConfig.glowColorPresets.map((preset) {
-                        final bool selected =
-                            cfg.glowColorValue == preset.value;
-                        return InkWell(
-                          borderRadius: BorderRadius.circular(20),
-                          onTap: () => widget.configStore.update(
-                            cfg.copyWith(glowColorValue: preset.value),
-                          ),
-                          child: Container(
-                            padding: const EdgeInsets.symmetric(
-                              horizontal: 10,
-                              vertical: 6,
-                            ),
-                            decoration: BoxDecoration(
-                              borderRadius: BorderRadius.circular(20),
-                              border: Border.all(
-                                color: selected
-                                    ? Color(preset.value)
-                                    : Colors.grey.withValues(alpha: 0.35),
-                                width: selected ? 2 : 1,
-                              ),
-                            ),
-                            child: Row(
-                              mainAxisSize: MainAxisSize.min,
-                              children: <Widget>[
-                                Container(
-                                  width: 16,
-                                  height: 16,
-                                  decoration: BoxDecoration(
-                                    color: Color(preset.value),
-                                    shape: BoxShape.circle,
-                                  ),
                                 ),
-                                const SizedBox(width: 6),
-                                Text(
-                                  preset.name,
-                                  style: const TextStyle(fontSize: 12),
-                                ),
+                                ...ThaiCarCatalog.brands.map((String brand) {
+                                  return Padding(
+                                    padding: const EdgeInsets.only(right: 6),
+                                    child: ChoiceChip(
+                                      label: Text(
+                                        brand,
+                                        style: const TextStyle(fontSize: 12),
+                                      ),
+                                      selected: selectedBrand == brand,
+                                      showCheckmark: false,
+                                      onSelected: (_) => setSheetState(
+                                        () => selectedBrand = brand,
+                                      ),
+                                    ),
+                                  );
+                                }),
                               ],
                             ),
                           ),
-                        );
-                      }).toList(),
-                    ),
+                          const SizedBox(height: 10),
 
-                    const SizedBox(height: 16),
-                    const Text(
-                      'ฉากพื้นหลัง',
-                      style: TextStyle(fontWeight: FontWeight.w700),
-                    ),
-                    const SizedBox(height: 8),
-                    Wrap(
-                      spacing: 8,
-                      runSpacing: 8,
-                      children: LauncherBackdrop.values.map((bg) {
-                        return ChoiceChip(
-                          label: Text(bg.displayName),
-                          selected: cfg.backdrop == bg,
-                          onSelected: (_) => widget.configStore.update(
-                            cfg.copyWith(backdrop: bg),
+                          // Scrollable Model Cards Grid
+                          SizedBox(
+                            height: 196,
+                            child: filteredModels.isEmpty
+                                ? const Center(
+                                    child: Text(
+                                      'ไม่พบรุ่นรถที่ค้นหา ลองพิมพ์ชื่อยี่ห้อหรือรุ่นอื่น',
+                                    ),
+                                  )
+                                : GridView.builder(
+                                    gridDelegate:
+                                        const SliverGridDelegateWithFixedCrossAxisCount(
+                                      crossAxisCount: 2,
+                                      crossAxisSpacing: 8,
+                                      mainAxisSpacing: 8,
+                                      childAspectRatio: 2.55,
+                                    ),
+                                    itemCount: filteredModels.length,
+                                    itemBuilder: (BuildContext context, int i) {
+                                      final ThaiCarModel m = filteredModels[i];
+                                      final bool active =
+                                          cfg.carModelId == m.id;
+                                      final Color ptColor =
+                                          ThaiCarCatalog.powertrainColor(
+                                        m.powertrain,
+                                      );
+                                      return InkWell(
+                                        borderRadius: BorderRadius.circular(14),
+                                        onTap: () => widget.configStore.update(
+                                          cfg.copyWith(
+                                            character: LauncherCharacter.car,
+                                            carModelId: m.id,
+                                            carColorValue: m.defaultColorValue,
+                                          ),
+                                        ),
+                                        child: Container(
+                                          padding: const EdgeInsets.symmetric(
+                                            horizontal: 10,
+                                            vertical: 7,
+                                          ),
+                                          decoration: BoxDecoration(
+                                            color: active
+                                                ? const Color(0xFF10B981)
+                                                    .withValues(alpha: 0.14)
+                                                : (isDark
+                                                    ? const Color(0xFF151F33)
+                                                    : const Color(0xFFF8FAFC)),
+                                            borderRadius:
+                                                BorderRadius.circular(14),
+                                            border: Border.all(
+                                              color: active
+                                                  ? const Color(0xFF10B981)
+                                                  : (isDark
+                                                      ? const Color(0xFF26334D)
+                                                      : const Color(
+                                                          0xFFE2E8F0,
+                                                        )),
+                                              width: active ? 1.8 : 1,
+                                            ),
+                                          ),
+                                          child: Row(
+                                            children: <Widget>[
+                                              Expanded(
+                                                child: Column(
+                                                  mainAxisAlignment:
+                                                      MainAxisAlignment.center,
+                                                  crossAxisAlignment:
+                                                      CrossAxisAlignment.start,
+                                                  children: <Widget>[
+                                                    Text(
+                                                      m.brand,
+                                                      maxLines: 1,
+                                                      overflow:
+                                                          TextOverflow.ellipsis,
+                                                      style: TextStyle(
+                                                        fontSize: 10,
+                                                        fontWeight:
+                                                            FontWeight.w600,
+                                                        color: isDark
+                                                            ? Colors.white60
+                                                            : const Color(
+                                                                0xFF64748B,
+                                                              ),
+                                                      ),
+                                                    ),
+                                                    Text(
+                                                      m.model,
+                                                      maxLines: 1,
+                                                      overflow:
+                                                          TextOverflow.ellipsis,
+                                                      style: const TextStyle(
+                                                        fontSize: 13,
+                                                        fontWeight:
+                                                            FontWeight.w800,
+                                                      ),
+                                                    ),
+                                                  ],
+                                                ),
+                                              ),
+                                              Container(
+                                                padding:
+                                                    const EdgeInsets.symmetric(
+                                                  horizontal: 6,
+                                                  vertical: 2,
+                                                ),
+                                                decoration: BoxDecoration(
+                                                  color: ptColor.withValues(
+                                                    alpha: 0.16,
+                                                  ),
+                                                  borderRadius:
+                                                      BorderRadius.circular(8),
+                                                ),
+                                                child: Text(
+                                                  m.powertrain,
+                                                  style: TextStyle(
+                                                    fontSize: 9,
+                                                    fontWeight: FontWeight.w800,
+                                                    color: ptColor,
+                                                  ),
+                                                ),
+                                              ),
+                                            ],
+                                          ),
+                                        ),
+                                      );
+                                    },
+                                  ),
                           ),
-                        );
-                      }).toList(),
-                    ),
+                          const SizedBox(height: 16),
 
-                    if (_testDrivePreview) ...<Widget>[
-                      const SizedBox(height: 16),
-                      Row(
-                        mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                        children: <Widget>[
+                          // Car Paint Swatches (Chery Q 5 official colors + classic Thai paints)
                           const Text(
-                            'ความเร็วทดลองวิ่ง',
+                            'สีตัวถังรถ (รวม 5 สีแท้ของ Chery Q)',
                             style: TextStyle(fontWeight: FontWeight.w700),
                           ),
-                          Text(
-                            '${_testDriveSpeedKmh.toStringAsFixed(0)} km/h',
-                            style: const TextStyle(
-                              fontWeight: FontWeight.bold,
-                              color: Color(0xFF10B981),
-                            ),
+                          const SizedBox(height: 8),
+                          Wrap(
+                            spacing: 8,
+                            runSpacing: 8,
+                            children:
+                                ThaiCarCatalog.paintColorPresets.map((preset) {
+                              final bool selected =
+                                  cfg.carColorValue == preset.value;
+                              return InkWell(
+                                borderRadius: BorderRadius.circular(20),
+                                onTap: () => widget.configStore.update(
+                                  cfg.copyWith(carColorValue: preset.value),
+                                ),
+                                child: Container(
+                                  padding: const EdgeInsets.symmetric(
+                                    horizontal: 10,
+                                    vertical: 6,
+                                  ),
+                                  decoration: BoxDecoration(
+                                    borderRadius: BorderRadius.circular(20),
+                                    border: Border.all(
+                                      color: selected
+                                          ? const Color(0xFF10B981)
+                                          : Colors.grey.withValues(alpha: 0.35),
+                                      width: selected ? 2 : 1,
+                                    ),
+                                  ),
+                                  child: Row(
+                                    mainAxisSize: MainAxisSize.min,
+                                    children: <Widget>[
+                                      Container(
+                                        width: 16,
+                                        height: 16,
+                                        decoration: BoxDecoration(
+                                          color: Color(preset.value),
+                                          shape: BoxShape.circle,
+                                          border: Border.all(
+                                            color: Colors.black26,
+                                          ),
+                                        ),
+                                      ),
+                                      const SizedBox(width: 6),
+                                      Text(
+                                        preset.name,
+                                        style: const TextStyle(fontSize: 12),
+                                      ),
+                                    ],
+                                  ),
+                                ),
+                              );
+                            }).toList(),
+                          ),
+                        ] else ...<Widget>[
+                          // Cute Animated Animals Picker
+                          const Text(
+                            'เลือกสัตว์น่ารัก (วิ่ง/กระโดดขยับตัวตอนขับ)',
+                            style: TextStyle(fontWeight: FontWeight.w700),
+                          ),
+                          const SizedBox(height: 8),
+                          Wrap(
+                            spacing: 8,
+                            runSpacing: 8,
+                            children: LauncherCharacter.values
+                                .where((LauncherCharacter c) => c.isAnimal)
+                                .map((LauncherCharacter c) {
+                              return ChoiceChip(
+                                avatar: const Icon(Icons.pets_rounded, size: 16),
+                                label: Text(c.displayName),
+                                selected: cfg.character == c,
+                                onSelected: (_) => widget.configStore.update(
+                                  cfg.copyWith(character: c),
+                                ),
+                              );
+                            }).toList(),
                           ),
                         ],
-                      ),
-                      Slider(
-                        value: _testDriveSpeedKmh,
-                        min: 5,
-                        max: 120,
-                        divisions: 23,
-                        onChanged: (double v) {
-                          setState(() => _testDriveSpeedKmh = v);
-                        },
-                      ),
-                    ],
 
-                    const SizedBox(height: 12),
-                    SwitchListTile(
-                      contentPadding: EdgeInsets.zero,
-                      title: const Text('แสดงสภาพอากาศ & PM 2.5'),
-                      value: cfg.showWeather,
-                      onChanged: (bool v) => widget.configStore.update(
-                        cfg.copyWith(showWeather: v),
-                      ),
-                    ),
-                    SwitchListTile(
-                      contentPadding: EdgeInsets.zero,
-                      title: const Text('แสดงความเร็วเฉลี่ยและระยะทางทริป'),
-                      value: cfg.showTripStats,
-                      onChanged: (bool v) => widget.configStore.update(
-                        cfg.copyWith(showTripStats: v),
-                      ),
-                    ),
-                  ],
+                        const SizedBox(height: 16),
+                        Text(
+                          cfg.character.isVehicle
+                              ? 'สีไฟวงเข็มทิศ 3 มิติ'
+                              : 'สีไฟวงเข็มทิศ & ผ้าพันคอน้อง',
+                          style: const TextStyle(fontWeight: FontWeight.w700),
+                        ),
+                        const SizedBox(height: 8),
+                        Wrap(
+                          spacing: 10,
+                          runSpacing: 10,
+                          children:
+                              LauncherConfig.glowColorPresets.map((preset) {
+                            final bool selected =
+                                cfg.glowColorValue == preset.value;
+                            return InkWell(
+                              borderRadius: BorderRadius.circular(20),
+                              onTap: () => widget.configStore.update(
+                                cfg.copyWith(glowColorValue: preset.value),
+                              ),
+                              child: Container(
+                                padding: const EdgeInsets.symmetric(
+                                  horizontal: 10,
+                                  vertical: 6,
+                                ),
+                                decoration: BoxDecoration(
+                                  borderRadius: BorderRadius.circular(20),
+                                  border: Border.all(
+                                    color: selected
+                                        ? Color(preset.value)
+                                        : Colors.grey.withValues(alpha: 0.35),
+                                    width: selected ? 2 : 1,
+                                  ),
+                                ),
+                                child: Row(
+                                  mainAxisSize: MainAxisSize.min,
+                                  children: <Widget>[
+                                    Container(
+                                      width: 16,
+                                      height: 16,
+                                      decoration: BoxDecoration(
+                                        color: Color(preset.value),
+                                        shape: BoxShape.circle,
+                                      ),
+                                    ),
+                                    const SizedBox(width: 6),
+                                    Text(
+                                      preset.name,
+                                      style: const TextStyle(fontSize: 12),
+                                    ),
+                                  ],
+                                ),
+                              ),
+                            );
+                          }).toList(),
+                        ),
+
+                        const SizedBox(height: 16),
+                        const Text(
+                          'ฉากพื้นหลัง',
+                          style: TextStyle(fontWeight: FontWeight.w700),
+                        ),
+                        const SizedBox(height: 8),
+                        Wrap(
+                          spacing: 8,
+                          runSpacing: 8,
+                          children: LauncherBackdrop.values.map((bg) {
+                            return ChoiceChip(
+                              label: Text(bg.displayName),
+                              selected: cfg.backdrop == bg,
+                              onSelected: (_) => widget.configStore.update(
+                                cfg.copyWith(backdrop: bg),
+                              ),
+                            );
+                          }).toList(),
+                        ),
+
+                        if (_testDrivePreview) ...<Widget>[
+                          const SizedBox(height: 16),
+                          Row(
+                            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                            children: <Widget>[
+                              const Text(
+                                'ความเร็วทดลองวิ่ง',
+                                style: TextStyle(fontWeight: FontWeight.w700),
+                              ),
+                              Text(
+                                '${_testDriveSpeedKmh.toStringAsFixed(0)} km/h',
+                                style: const TextStyle(
+                                  fontWeight: FontWeight.bold,
+                                  color: Color(0xFF10B981),
+                                ),
+                              ),
+                            ],
+                          ),
+                          Slider(
+                            value: _testDriveSpeedKmh,
+                            min: 5,
+                            max: 120,
+                            divisions: 23,
+                            onChanged: (double v) {
+                              setState(() => _testDriveSpeedKmh = v);
+                              setSheetState(() {});
+                            },
+                          ),
+                        ],
+
+                        const SizedBox(height: 12),
+                        SwitchListTile(
+                          contentPadding: EdgeInsets.zero,
+                          title: const Text('แสดงสภาพอากาศ & PM 2.5'),
+                          value: cfg.showWeather,
+                          onChanged: (bool v) => widget.configStore.update(
+                            cfg.copyWith(showWeather: v),
+                          ),
+                        ),
+                        SwitchListTile(
+                          contentPadding: EdgeInsets.zero,
+                          title: const Text('แสดงความเร็วเฉลี่ยและระยะทางทริป'),
+                          value: cfg.showTripStats,
+                          onChanged: (bool v) => widget.configStore.update(
+                            cfg.copyWith(showTripStats: v),
+                          ),
+                        ),
+                      ],
+                    );
+                  },
                 );
               },
             );
@@ -1108,6 +1445,7 @@ class _CarLauncherScreenState extends State<CarLauncherScreen>
         );
       },
     );
+    carSearchCtrl.dispose();
   }
 }
 

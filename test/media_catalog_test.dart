@@ -3,6 +3,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:gocar/models/ev_station.dart';
 import 'package:gocar/models/launcher_config.dart';
 import 'package:gocar/models/media_catalog.dart';
+import 'package:gocar/models/thai_car_catalog.dart';
 import 'package:gocar/services/driving_state_service.dart';
 import 'package:gocar/services/ev_station_repository.dart';
 import 'package:gocar/services/place_search_service.dart';
@@ -370,14 +371,33 @@ void main() {
   });
 
   group('GoCar 3D Launcher config & Weather parser', () {
-    test('persists Launcher character, paint color, glow and backdrop', () async {
+    test('persists Launcher character, car model, paint color, glow and backdrop', () async {
       SharedPreferences.setMockInitialValues(<String, Object>{});
       final LauncherConfigStore store = LauncherConfigStore();
       await store.load();
 
+      // Default must be Chery Q in Creamy Beige!
+      expect(store.config.value.carModel.id, 'chery_q');
+      expect(store.config.value.carModel.brand, 'Chery');
+      expect(store.config.value.carModel.bodyStyle, CarBodyStyle.cheryQ);
+      expect(store.config.value.carColorValue, 0xFFDDD4C1);
+
+      // Verify Thailand all-brands catalog search
+      expect(ThaiCarCatalog.brands.length, greaterThanOrEqualTo(20));
+      expect(
+        ThaiCarCatalog.search(query: 'byd').any((m) => m.id == 'byd_dolphin'),
+        isTrue,
+      );
+      expect(
+        ThaiCarCatalog.search(brand: 'Toyota')
+            .any((m) => m.id == 'toyota_hilux_revo'),
+        isTrue,
+      );
+
       await store.update(
         const LauncherConfig(
-          character: LauncherCharacter.shibaInu,
+          character: LauncherCharacter.car,
+          carModelId: 'byd_seal',
           backdrop: LauncherBackdrop.auroraNight,
           carColorValue: 0xFFDC2626,
           glowColorValue: 0xFF38BDF8,
@@ -388,8 +408,8 @@ void main() {
 
       final LauncherConfigStore reloaded = LauncherConfigStore();
       await reloaded.load();
-      expect(reloaded.config.value.character, LauncherCharacter.shibaInu);
-      expect(reloaded.config.value.character.isAnimal, isTrue);
+      expect(reloaded.config.value.carModelId, 'byd_seal');
+      expect(reloaded.config.value.carModel.brand, 'BYD');
       expect(reloaded.config.value.backdrop, LauncherBackdrop.auroraNight);
       expect(reloaded.config.value.carColorValue, 0xFFDC2626);
       expect(reloaded.config.value.showTripStats, isFalse);
