@@ -11,6 +11,7 @@ import 'package:gocar/services/user_media_store.dart';
 import 'package:gocar/ui/car_browser_screen.dart';
 import 'package:gocar/ui/parked_media_screen.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+import 'package:webview_flutter/webview_flutter.dart';
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
@@ -224,6 +225,34 @@ void main() {
       );
       expect(
         CarBrowserScreen.isGoogleAuthUrl('https://m.youtube.com'),
+        isFalse,
+      );
+      expect(
+        CarBrowserScreen.isProcessTerminatedError(
+          WebResourceErrorType.webContentProcessTerminated,
+        ),
+        isTrue,
+      );
+      expect(
+        CarBrowserScreen.isProcessTerminatedError(
+          WebResourceErrorType.webViewInvalidated,
+        ),
+        isTrue,
+      );
+      expect(
+        CarBrowserScreen.isProcessTerminatedError(
+          WebResourceErrorType.connect,
+        ),
+        isFalse,
+      );
+      expect(CarBrowserScreen.isBlankDomProbeResult(null), isTrue);
+      expect(CarBrowserScreen.isBlankDomProbeResult('"about:blank|0"'), isTrue);
+      expect(
+        CarBrowserScreen.isBlankDomProbeResult('"https://m.youtube.com/|0"'),
+        isTrue,
+      );
+      expect(
+        CarBrowserScreen.isBlankDomProbeResult('"https://m.youtube.com/|14"'),
         isFalse,
       );
     });

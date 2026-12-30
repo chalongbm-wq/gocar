@@ -323,6 +323,7 @@ class _HomeScreenState extends State<HomeScreen> {
             _buildAudioHub(isLandscapeCar, isDark),
             CarBrowserScreen(
               drivingStateService: widget.drivingStateService,
+              isActive: _navIndex == 1,
               isFullscreen: _isFullscreen,
               onToggleFullscreen: () =>
                   setState(() => _isFullscreen = !_isFullscreen),

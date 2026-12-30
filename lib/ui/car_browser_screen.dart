@@ -55,18 +55,20 @@ class _BrowserTab {
   _BrowserTab({
     required this.id,
     this.title = 'New Tab',
-    this.url = '',
-    this.showingHome = true,
   });
 
   final String id;
   String title;
-  String url;
-  bool showingHome;
+  String url = '';
+  bool showingHome = true;
   bool canGoBack = false;
   bool canGoForward = false;
   int loadingProgress = 0;
   bool needsExternalAuthHint = false;
+  bool needsRecovery = false;
+  bool isRecovering = false;
+  String? lastLoadError;
+  int renderRevision = 0;
   WebViewController? controller;
 }
 
@@ -81,6 +83,7 @@ class CarBrowserScreen extends StatefulWidget {
     super.key,
     required this.drivingStateService,
     required this.onSwitchToAudio,
+    this.isActive = true,
     this.isFullscreen = false,
     this.onToggleFullscreen,
     this.onOpenControlSheet,
@@ -88,6 +91,7 @@ class CarBrowserScreen extends StatefulWidget {
 
   final DrivingStateService drivingStateService;
   final VoidCallback onSwitchToAudio;
+  final bool isActive;
   final bool isFullscreen;
   final VoidCallback? onToggleFullscreen;
   final VoidCallback? onOpenControlSheet;
@@ -123,11 +127,46 @@ class CarBrowserScreen extends StatefulWidget {
         host == 'mail.google.com';
   }
 
+  /// Returns true when iOS/Android reports that the WebView content process died.
+  static bool isProcessTerminatedError(WebResourceErrorType? type) {
+    return type == WebResourceErrorType.webContentProcessTerminated ||
+        type == WebResourceErrorType.webViewInvalidated;
+  }
+
+  /// Evaluates the DOM health probe (`"<href>|<bodyChildCount>"`) run on app resume.
+  /// Returns `true` when the WebView silently lost its page (e.g. iOS Jetsam cleared
+  /// `WKWebContentProcess` while backgrounded) and needs automatic recovery.
+  static bool isBlankDomProbeResult(Object? rawResult) {
+    if (rawResult == null) {
+      return true;
+    }
+    String text = rawResult.toString().trim();
+    if (text.length >= 2 &&
+        ((text.startsWith('"') && text.endsWith('"')) ||
+            (text.startsWith("'") && text.endsWith("'")))) {
+      text = text.substring(1, text.length - 1).trim();
+    }
+    if (text.isEmpty || text == 'null' || text == 'undefined') {
+      return true;
+    }
+    final int sep = text.lastIndexOf('|');
+    if (sep < 0) {
+      return true;
+    }
+    final String href = text.substring(0, sep).trim().toLowerCase();
+    final int childCount = int.tryParse(text.substring(sep + 1).trim()) ?? 0;
+    if (href.isEmpty || href == 'about:blank' || childCount <= 0) {
+      return true;
+    }
+    return false;
+  }
+
   @override
   State<CarBrowserScreen> createState() => _CarBrowserScreenState();
 }
 
-class _CarBrowserScreenState extends State<CarBrowserScreen> {
+class _CarBrowserScreenState extends State<CarBrowserScreen>
+    with WidgetsBindingObserver {
   static const String _recentsPrefsKey = 'gocar_browser_recents_v1';
 
   static const List<_PopularSite> _popularSites = <_PopularSite>[
@@ -261,18 +300,158 @@ class _CarBrowserScreenState extends State<CarBrowserScreen> {
     _VisitedSite(title: 'YouTube', url: 'https://m.youtube.com'),
   ];
 
+  bool _isAppResumed = true;
+  bool _checkingResumeHealth = false;
+
   _BrowserTab get _activeTab => _tabs[_activeTabIndex];
 
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addObserver(this);
     _loadRecentlyVisited();
   }
 
   @override
+  void didUpdateWidget(covariant CarBrowserScreen oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (!oldWidget.isActive && widget.isActive) {
+      _verifyAndRecoverActiveTabOnResume();
+    }
+  }
+
+  @override
   void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
     _urlController.dispose();
     super.dispose();
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed) {
+      _isAppResumed = true;
+      _verifyAndRecoverActiveTabOnResume();
+    } else if (state == AppLifecycleState.paused ||
+        state == AppLifecycleState.hidden ||
+        state == AppLifecycleState.detached) {
+      _isAppResumed = false;
+    }
+  }
+
+  /// Checks whether iOS/Android killed the underlying WebView content process
+  /// while the app was backgrounded, and smoothly recreates & reloads the tab
+  /// back to its last URL without touching healthy live tabs.
+  Future<void> _verifyAndRecoverActiveTabOnResume() async {
+    if (_checkingResumeHealth || !mounted) {
+      return;
+    }
+    final _BrowserTab tab = _activeTab;
+    if (tab.showingHome || tab.url.isEmpty) {
+      return;
+    }
+    if (tab.needsRecovery || tab.controller == null) {
+      await _recoverTab(tab);
+      return;
+    }
+
+    _checkingResumeHealth = true;
+    try {
+      // Give iOS WebKit a brief beat to settle after foregrounding.
+      await Future<void>.delayed(const Duration(milliseconds: 350));
+      if (!mounted || !_isAppResumed || !identical(tab, _activeTab)) {
+        return;
+      }
+      if (tab.needsRecovery || tab.controller == null) {
+        await _recoverTab(tab);
+        return;
+      }
+
+      final WebViewController controller = tab.controller!;
+      final String? liveUrl = await controller
+          .currentUrl()
+          .timeout(const Duration(seconds: 2));
+      if (liveUrl == null ||
+          liveUrl.trim().isEmpty ||
+          liveUrl.trim().toLowerCase() == 'about:blank') {
+        await _recoverTab(tab);
+        return;
+      }
+
+      final Object domProbe = await controller
+          .runJavaScriptReturningResult(
+            "(location.href || '') + '|' + (document.body ? document.body.children.length : 0)",
+          )
+          .timeout(const Duration(seconds: 2));
+      if (CarBrowserScreen.isBlankDomProbeResult(domProbe)) {
+        await _recoverTab(tab);
+      }
+    } catch (_) {
+      // Timeout or PlatformException indicates a dead/invalidated WKWebView process.
+      if (mounted && _isAppResumed && identical(tab, _activeTab)) {
+        await _recoverTab(tab);
+      }
+    } finally {
+      _checkingResumeHealth = false;
+    }
+  }
+
+  /// Rebuilds a fresh native WebViewController (new renderRevision key) and
+  /// reloads the tab's URL so a terminated iOS WKWebContentProcess recovers 100%.
+  Future<void> _recoverTab(_BrowserTab tab) async {
+    if (!mounted || tab.showingHome || tab.url.isEmpty || tab.isRecovering) {
+      return;
+    }
+    final Uri target = CarBrowserScreen.normalizeInputToUri(tab.url);
+    setState(() {
+      tab.isRecovering = true;
+      tab.needsRecovery = false;
+      tab.lastLoadError = null;
+      tab.loadingProgress = 12;
+      tab.controller = null;
+      tab.renderRevision += 1;
+    });
+
+    final WebViewController fresh = _ensureTabController(tab);
+    if (mounted) {
+      setState(() {});
+    }
+    try {
+      await fresh.loadRequest(target);
+    } finally {
+      if (mounted) {
+        setState(() => tab.isRecovering = false);
+      }
+    }
+  }
+
+  Future<void> _reloadActiveTab() async {
+    final _BrowserTab tab = _activeTab;
+    if (tab.showingHome || tab.url.isEmpty) {
+      return;
+    }
+    if (tab.needsRecovery || tab.controller == null) {
+      await _recoverTab(tab);
+      return;
+    }
+    setState(() {
+      tab.lastLoadError = null;
+      tab.loadingProgress = 15;
+    });
+    try {
+      final String? liveUrl = await tab.controller!
+          .currentUrl()
+          .timeout(const Duration(seconds: 2));
+      if (liveUrl == null ||
+          liveUrl.trim().isEmpty ||
+          liveUrl.trim().toLowerCase() == 'about:blank') {
+        await _recoverTab(tab);
+      } else {
+        await tab.controller!.reload();
+      }
+    } catch (_) {
+      await _recoverTab(tab);
+    }
   }
 
   Future<void> _loadRecentlyVisited() async {
@@ -347,11 +526,15 @@ class _CarBrowserScreenState extends State<CarBrowserScreen> {
               return;
             }
             setState(() {
-              tab.url = url;
+              if (url.isNotEmpty && url.toLowerCase() != 'about:blank') {
+                tab.url = url;
+              }
+              tab.lastLoadError = null;
+              tab.needsRecovery = false;
               tab.needsExternalAuthHint =
                   CarBrowserScreen.isGoogleAuthUrl(url);
-              if (identical(tab, _activeTab)) {
-                _urlController.text = url;
+              if (identical(tab, _activeTab) && tab.url.isNotEmpty) {
+                _urlController.text = tab.url;
               }
             });
           },
@@ -363,7 +546,9 @@ class _CarBrowserScreenState extends State<CarBrowserScreen> {
               return;
             }
             setState(() {
-              if (nextUrl != null && nextUrl.isNotEmpty) {
+              if (nextUrl != null &&
+                  nextUrl.isNotEmpty &&
+                  nextUrl.toLowerCase() != 'about:blank') {
                 tab.url = nextUrl;
                 tab.needsExternalAuthHint =
                     CarBrowserScreen.isGoogleAuthUrl(nextUrl);
@@ -383,19 +568,43 @@ class _CarBrowserScreenState extends State<CarBrowserScreen> {
               return;
             }
             setState(() {
-              tab.url = url;
+              if (url.isNotEmpty && url.toLowerCase() != 'about:blank') {
+                tab.url = url;
+              }
               tab.title = (pageTitle != null && pageTitle.trim().isNotEmpty)
                   ? pageTitle.trim()
-                  : (Uri.tryParse(url)?.host ?? 'Web');
+                  : (Uri.tryParse(tab.url)?.host ?? 'Web');
               tab.canGoBack = back;
               tab.canGoForward = fwd;
               tab.loadingProgress = 100;
+              tab.lastLoadError = null;
+              tab.needsRecovery = false;
               tab.needsExternalAuthHint =
-                  CarBrowserScreen.isGoogleAuthUrl(url);
-              if (identical(tab, _activeTab)) {
-                _urlController.text = url;
+                  CarBrowserScreen.isGoogleAuthUrl(tab.url);
+              if (identical(tab, _activeTab) && tab.url.isNotEmpty) {
+                _urlController.text = tab.url;
               }
             });
+          },
+          onWebResourceError: (WebResourceError error) {
+            if (!mounted) {
+              return;
+            }
+            if (CarBrowserScreen.isProcessTerminatedError(error.errorType)) {
+              tab.needsRecovery = true;
+              if (_isAppResumed && identical(tab, _activeTab)) {
+                _recoverTab(tab);
+              }
+              return;
+            }
+            if (error.isForMainFrame == true && error.errorCode != -999) {
+              setState(() {
+                tab.loadingProgress = 100;
+                tab.lastLoadError = error.description.isNotEmpty
+                    ? error.description
+                    : 'โหลดหน้าเว็บไม่สำเร็จ';
+              });
+            }
           },
         ),
       );
@@ -464,6 +673,9 @@ class _CarBrowserScreenState extends State<CarBrowserScreen> {
       _activeTabIndex = index;
       _urlController.text = _activeTab.showingHome ? '' : _activeTab.url;
     });
+    if (!_activeTab.showingHome && _activeTab.url.isNotEmpty) {
+      _verifyAndRecoverActiveTabOnResume();
+    }
   }
 
   void _closeTab(int index) {
@@ -611,15 +823,21 @@ class _CarBrowserScreenState extends State<CarBrowserScreen> {
                   // Helpful official Safari/Chrome login banner whenever Google Auth is hit!
                   if (!tab.showingHome && tab.needsExternalAuthHint)
                     _buildGoogleAuthSafariBanner(tab),
+                  if (!tab.showingHome && tab.lastLoadError != null)
+                    _buildLoadErrorBanner(tab),
                   Expanded(
                     child: tab.showingHome
                         ? _buildIosStyleBrowserHome(isDark, allowed)
                         : (tab.controller != null
                             ? WebViewWidget(
-                                key: ValueKey<String>(tab.id),
+                                key: ValueKey<String>(
+                                  '${tab.id}_rev_${tab.renderRevision}',
+                                ),
                                 controller: tab.controller!,
                               )
-                            : const SizedBox.shrink()),
+                            : const Center(
+                                child: CircularProgressIndicator(),
+                              )),
                   ),
                 ],
               ),
@@ -951,7 +1169,19 @@ class _CarBrowserScreenState extends State<CarBrowserScreen> {
                   hintText: 'Search or enter website',
                   filled: true,
                   fillColor: inputBg,
-                  contentPadding: const EdgeInsets.symmetric(horizontal: 12),
+                  contentPadding: const EdgeInsets.only(left: 12),
+                  suffixIcon: IconButton(
+                    padding: EdgeInsets.zero,
+                    constraints:
+                        const BoxConstraints(minWidth: 32, minHeight: 32),
+                    tooltip: 'รีโหลดหน้าเว็บ',
+                    icon: Icon(
+                      Icons.refresh_rounded,
+                      size: 18,
+                      color: iconColor.withValues(alpha: 0.78),
+                    ),
+                    onPressed: allowed ? _reloadActiveTab : null,
+                  ),
                   border: OutlineInputBorder(
                     borderRadius: BorderRadius.circular(18),
                     borderSide: BorderSide.none,
@@ -1006,6 +1236,46 @@ class _CarBrowserScreenState extends State<CarBrowserScreen> {
               icon: Icon(Icons.fullscreen_rounded, size: 20, color: iconColor),
               onPressed: widget.onToggleFullscreen,
             ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildLoadErrorBanner(_BrowserTab tab) {
+    return Container(
+      width: double.infinity,
+      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 7),
+      color: const Color(0xFFB45309),
+      child: Row(
+        children: <Widget>[
+          const Icon(Icons.wifi_off_rounded, color: Colors.white, size: 17),
+          const SizedBox(width: 8),
+          Expanded(
+            child: Text(
+              'หน้าเว็บไม่ตอบสนอง (${tab.lastLoadError})',
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: const TextStyle(
+                color: Colors.white,
+                fontSize: 12,
+                fontWeight: FontWeight.w600,
+              ),
+            ),
+          ),
+          const SizedBox(width: 6),
+          FilledButton(
+            style: FilledButton.styleFrom(
+              backgroundColor: Colors.white,
+              foregroundColor: const Color(0xFFB45309),
+              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+              minimumSize: const Size(0, 30),
+            ),
+            onPressed: () => _recoverTab(tab),
+            child: const Text(
+              'โหลดใหม่',
+              style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold),
+            ),
+          ),
         ],
       ),
     );
