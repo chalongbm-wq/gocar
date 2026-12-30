@@ -1,9 +1,11 @@
 import 'dart:async';
+import 'dart:io';
 import 'dart:math' as math;
 
 import 'package:audio_service/audio_service.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/scheduler.dart';
+import 'package:photo_manager/photo_manager.dart';
 
 import '../models/launcher_config.dart';
 import '../models/thai_car_catalog.dart';
@@ -12,14 +14,16 @@ import '../services/gocar_audio_handler.dart';
 import '../services/weather_service.dart';
 import 'widgets/launcher_stage_painter.dart';
 
-/// Customizable 3D Car Launcher Dashboard inspired by modern car cockpit launchers:
-/// - Day City skyline / Night Aurora Borealis / Sunset / Cyber Neon backdrops
-/// - Tilted 3D perspective compass ring rotating with GPS heading
-/// - 4 selectable Cars (spinning alloy wheels, custom metallic paint, headlights)
-/// - 4 adorable Animated Animals (Shiba Inu, Orange Cat, Panda, Bunny) that blink,
-///   wag ears/tail, and run/hop faster as driving speed increases
-/// - Live Clock, Open-Meteo Weather + PM2.5, Live Speedometer + Trip Computer
-/// - Integrated Media Dock + 1-tap shortcuts to Radio, YouTube, Telegram, Video, EV Map
+/// Customizable Photorealistic 3D Car Launcher Dashboard:
+/// - True 3D perspective showroom compass turntable that adapts cleanly to EVERY
+///   screen size (Portrait iPhone SE/Pro Max, Landscape iPhone, iPad, CarPlay/Auto)
+/// - Official Chery Q studio cutout as default + 25+ Thailand car brands (90+ models)
+///   rendered as photorealistic 3D studio PNGs + 4 Pixar-style 3D cute animals +
+///   Custom Photo from iPhone Photos Library!
+/// - Speed-reactive driving physics (suspension bounce, headlight beams, speed streaks,
+///   Pixar bouncy running gait for pets)
+/// - Live Clock, Open-Meteo Weather & PM2.5, Live Speedometer + Trip Computer
+/// - Zero-overlap responsive bottom glass dock & controls
 class CarLauncherScreen extends StatefulWidget {
   const CarLauncherScreen({
     super.key,
@@ -55,11 +59,11 @@ class _CarLauncherScreenState extends State<CarLauncherScreen>
   late final Ticker _motionTicker;
 
   Duration _lastTick = Duration.zero;
-  double _wheelPhase = 0.0;
+  double _motionPhase = 0.0;
   double _demoHeading = 0.0;
 
-  // Local visual-only "Test Drive" speed preview so users can watch their car/pet
-  // animate indoors without affecting DrivingStateService's real safety gate.
+  // Local visual-only "Test Drive" preview so users can enjoy driving animations
+  // indoors without affecting DrivingStateService's real safety gate.
   bool _testDrivePreview = false;
   double _testDriveSpeedKmh = 48.0;
 
@@ -143,7 +147,8 @@ class _CarLauncherScreenState extends State<CarLauncherScreen>
         _testDrivePreview ? _testDriveSpeedKmh : liveSpeed;
 
     if (effectiveSpeed >= 1.5) {
-      _wheelPhase = (_wheelPhase + dt * (effectiveSpeed * 0.22)) % (math.pi * 200);
+      _motionPhase =
+          (_motionPhase + dt * (effectiveSpeed * 0.22)) % (math.pi * 200);
       if (_testDrivePreview) {
         _demoHeading = (_demoHeading + dt * 16.0) % 360.0;
       }
@@ -218,6 +223,111 @@ class _CarLauncherScreenState extends State<CarLauncherScreen>
     return 'วัน${days[dt.weekday - 1]} ${dt.day} ${months[dt.month - 1]}';
   }
 
+  Future<void> _pickCustomPhotoFromDevice(LauncherConfig cfg) async {
+    final PermissionState ps = await PhotoManager.requestPermissionExtend(
+      requestOption: const PermissionRequestOption(
+        androidPermission: AndroidPermission(
+          type: RequestType.image,
+          mediaLocation: false,
+        ),
+      ),
+    );
+    if (!mounted) return;
+    if (ps != PermissionState.authorized && ps != PermissionState.limited) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('กรุณาอนุญาตสิทธิ์เข้าถึงรูปภาพเพื่อเลือกรูปรถ/สัตว์เลี้ยง'),
+        ),
+      );
+      return;
+    }
+
+    final List<AssetPathEntity> paths = await PhotoManager.getAssetPathList(
+      type: RequestType.image,
+      onlyAll: true,
+    );
+    if (paths.isEmpty || !mounted) return;
+    final List<AssetEntity> photos =
+        await paths.first.getAssetListPaged(page: 0, size: 36);
+    if (photos.isEmpty || !mounted) return;
+
+    final bool isDark = Theme.of(context).brightness == Brightness.dark;
+    final AssetEntity? picked = await showModalBottomSheet<AssetEntity>(
+      context: context,
+      isScrollControlled: true,
+      showDragHandle: true,
+      backgroundColor: isDark ? const Color(0xFF0E1627) : Colors.white,
+      builder: (BuildContext ctx) {
+        return FractionallySizedBox(
+          heightFactor: 0.72,
+          child: Column(
+            children: <Widget>[
+              const Padding(
+                padding: EdgeInsets.fromLTRB(20, 0, 20, 12),
+                child: Row(
+                  children: <Widget>[
+                    Icon(Icons.photo_library_rounded, color: Color(0xFF10B981)),
+                    SizedBox(width: 8),
+                    Text(
+                      'เลือกรูปรถหรือสัตว์เลี้ยงจากเครื่อง',
+                      style: TextStyle(
+                        fontSize: 16,
+                        fontWeight: FontWeight.w800,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              Expanded(
+                child: GridView.builder(
+                  padding: const EdgeInsets.fromLTRB(16, 0, 16, 24),
+                  gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
+                    crossAxisCount: 3,
+                    crossAxisSpacing: 8,
+                    mainAxisSpacing: 8,
+                  ),
+                  itemCount: photos.length,
+                  itemBuilder: (BuildContext context, int i) {
+                    return FutureBuilder(
+                      future: photos[i].thumbnailDataWithSize(
+                        const ThumbnailSize(220, 220),
+                        quality: 75,
+                      ),
+                      builder: (_, snapshot) {
+                        final bytes = snapshot.data;
+                        return InkWell(
+                          borderRadius: BorderRadius.circular(12),
+                          onTap: () => Navigator.of(ctx).pop(photos[i]),
+                          child: ClipRRect(
+                            borderRadius: BorderRadius.circular(12),
+                            child: bytes != null
+                                ? Image.memory(bytes, fit: BoxFit.cover)
+                                : Container(color: Colors.black12),
+                          ),
+                        );
+                      },
+                    );
+                  },
+                ),
+              ),
+            ],
+          ),
+        );
+      },
+    );
+
+    if (picked == null || !mounted) return;
+    final File? file = await picked.file;
+    if (file != null && await file.exists()) {
+      await widget.configStore.update(
+        cfg.copyWith(
+          character: LauncherCharacter.customPhoto,
+          customPhotoPath: file.path,
+        ),
+      );
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     final bool appIsDark = Theme.of(context).brightness == Brightness.dark;
@@ -241,13 +351,16 @@ class _CarLauncherScreenState extends State<CarLauncherScreen>
 
             return LayoutBuilder(
               builder: (BuildContext context, BoxConstraints constraints) {
-                final bool isLandscape =
-                    constraints.maxWidth > constraints.maxHeight;
+                final double maxW = constraints.maxWidth;
+                final double maxH = constraints.maxHeight;
+                final bool isLandscape = maxW > maxH;
+                final bool isCompactHeight = maxH < 640;
+                final bool isWideDock = maxW >= 540;
 
                 return Stack(
                   fit: StackFit.expand,
                   children: <Widget>[
-                    // 1. Dynamic Sky Backdrop (City Day / Aurora Night / Sunset / Neon)
+                    // 1. Dynamic Atmospheric Backdrop
                     RepaintBoundary(
                       child: AnimatedBuilder(
                         animation: _ambientController,
@@ -263,17 +376,17 @@ class _CarLauncherScreenState extends State<CarLauncherScreen>
                       ),
                     ),
 
-                    // 2. Main Dashboard Content
+                    // 2. Responsive Zero-Overlap Dashboard Column
                     Padding(
                       padding: EdgeInsets.fromLTRB(
-                        isLandscape ? 20 : 16,
-                        isLandscape ? 12 : 14,
-                        isLandscape ? 20 : 16,
-                        isLandscape ? 12 : 86,
+                        isLandscape ? 20 : 14,
+                        isLandscape ? 10 : 12,
+                        isLandscape ? 20 : 14,
+                        isLandscape ? 10 : 84,
                       ),
                       child: Column(
                         children: <Widget>[
-                          // Top HUD: Clock + Weather (Left) | Speedometer + Trip (Right)
+                          // Top HUD: Clock + Weather (Left) | Speed + Trip (Right)
                           Row(
                             crossAxisAlignment: CrossAxisAlignment.start,
                             children: <Widget>[
@@ -282,7 +395,7 @@ class _CarLauncherScreenState extends State<CarLauncherScreen>
                                   cfg: cfg,
                                   fgPrimary: fgPrimary,
                                   fgMuted: fgMuted,
-                                  compact: !isLandscape,
+                                  compact: !isLandscape || isCompactHeight,
                                 ),
                               ),
                               _buildSpeedAndTrip(
@@ -291,17 +404,16 @@ class _CarLauncherScreenState extends State<CarLauncherScreen>
                                 displaySpeed: displaySpeed,
                                 fgPrimary: fgPrimary,
                                 fgMuted: fgMuted,
-                                compact: !isLandscape,
+                                compact: !isLandscape || isCompactHeight,
                               ),
                             ],
                           ),
 
-                          // Center 3D Compass + Animated Car/Pet Stage
+                          // Center 3D Tilted Turntable + Photorealistic 3D Car / Cute Animal!
                           Expanded(
-                            child: Stack(
-                              alignment: Alignment.center,
-                              children: <Widget>[
-                                GestureDetector(
+                            child: LayoutBuilder(
+                              builder: (_, BoxConstraints stageBox) {
+                                return GestureDetector(
                                   onTap: _triggerMascotTap,
                                   behavior: HitTestBehavior.opaque,
                                   child: RepaintBoundary(
@@ -314,255 +426,130 @@ class _CarLauncherScreenState extends State<CarLauncherScreen>
                                         final double bounce = math.sin(
                                           _tapBounceController.value * math.pi,
                                         );
-                                        return SizedBox.expand(
-                                          child: Stack(
-                                            alignment: Alignment.center,
-                                            children: <Widget>[
-                                              Positioned.fill(
-                                                child: CustomPaint(
-                                                  painter: CompassRing3DPainter(
-                                                    headingDegrees:
-                                                        displayHeading,
-                                                    isDarkSurface: darkSurface,
-                                                    glowColor: cfg.glowColor,
-                                                    speedKmh: displaySpeed,
-                                                    motionPhase:
-                                                        _ambientController.value,
-                                                  ),
+                                        return Stack(
+                                          alignment: Alignment.center,
+                                          children: <Widget>[
+                                            // True 3D perspective floor compass turntable
+                                            Positioned.fill(
+                                              child: CustomPaint(
+                                                painter: CompassRing3DPainter(
+                                                  headingDegrees:
+                                                      displayHeading,
+                                                  isDarkSurface: darkSurface,
+                                                  glowColor: cfg.glowColor,
+                                                  speedKmh: displaySpeed,
+                                                  motionPhase:
+                                                      _ambientController.value,
+                                                  showHeadlightBeam:
+                                                      cfg.character.isVehicle,
                                                 ),
                                               ),
-                                              FractionallySizedBox(
-                                                widthFactor:
-                                                    isLandscape ? 0.50 : 0.84,
-                                                heightFactor:
-                                                    isLandscape ? 0.88 : 0.72,
-                                                child: CustomPaint(
-                                                  painter:
-                                                      LauncherCharacterPainter(
-                                                    character: cfg.character,
-                                                    carModel: cfg.carModel,
-                                                    carColor: cfg.carColor,
-                                                    glowColor: cfg.glowColor,
-                                                    isDarkSurface: darkSurface,
-                                                    speedKmh: displaySpeed,
-                                                    wheelPhase: _wheelPhase,
-                                                    ambientPhase:
-                                                        _ambientController.value,
-                                                    tapBounce: bounce,
-                                                  ),
-                                                ),
-                                              ),
-                                              // Subtle brand/model badge pill centered below stage
-                                              Positioned(
-                                                bottom: 10,
-                                                child: InkWell(
-                                                  borderRadius:
-                                                      BorderRadius.circular(14),
-                                                  onTap: _openCustomizerSheet,
-                                                  child: Container(
-                                                    padding:
-                                                        const EdgeInsets.symmetric(
-                                                      horizontal: 10,
-                                                      vertical: 4,
-                                                    ),
-                                                    decoration: BoxDecoration(
-                                                      color: darkSurface
-                                                          ? Colors.black
-                                                              .withValues(
-                                                                alpha: 0.48,
-                                                              )
-                                                          : Colors.white
-                                                              .withValues(
-                                                                alpha: 0.72,
-                                                              ),
-                                                      borderRadius:
-                                                          BorderRadius.circular(
-                                                            14,
-                                                          ),
-                                                      border: Border.all(
-                                                        color: darkSurface
-                                                            ? cfg.glowColor
-                                                                .withValues(
-                                                                  alpha: 0.45,
-                                                                )
-                                                            : Colors.black12,
-                                                      ),
-                                                    ),
-                                                    child: Row(
-                                                      mainAxisSize:
-                                                          MainAxisSize.min,
-                                                      children: <Widget>[
-                                                        Text(
-                                                          cfg.character.isVehicle
-                                                              ? cfg.carModel
-                                                                  .fullName
-                                                              : cfg.character
-                                                                  .displayName,
-                                                          style: TextStyle(
-                                                            fontSize: 11,
-                                                            fontWeight:
-                                                                FontWeight.w700,
-                                                            color: fgPrimary,
-                                                          ),
-                                                        ),
-                                                        if (cfg.character
-                                                            .isVehicle) ...<Widget>[
-                                                          const SizedBox(
-                                                            width: 5,
-                                                          ),
-                                                          Container(
-                                                            padding:
-                                                                const EdgeInsets
-                                                                    .symmetric(
-                                                              horizontal: 5,
-                                                              vertical: 1,
-                                                            ),
-                                                            decoration:
-                                                                BoxDecoration(
-                                                              color: ThaiCarCatalog
-                                                                  .powertrainColor(
-                                                                    cfg.carModel
-                                                                        .powertrain,
-                                                                  )
-                                                                  .withValues(
-                                                                    alpha: 0.18,
-                                                                  ),
-                                                              borderRadius:
-                                                                  BorderRadius
-                                                                      .circular(
-                                                                        6,
-                                                                      ),
-                                                            ),
-                                                            child: Text(
-                                                              cfg.carModel
-                                                                  .powertrain,
-                                                              style: TextStyle(
-                                                                fontSize: 9,
-                                                                fontWeight:
-                                                                    FontWeight
-                                                                        .w800,
-                                                                color: ThaiCarCatalog
-                                                                    .powertrainColor(
-                                                                      cfg.carModel
-                                                                          .powertrain,
-                                                                    ),
-                                                              ),
-                                                            ),
-                                                          ),
-                                                        ],
-                                                      ],
-                                                    ),
-                                                  ),
-                                                ),
-                                              ),
-                                            ],
-                                          ),
+                                            ),
+                                            // Photorealistic 3D Vehicle / Cute 3D Animal / Custom Photo
+                                            _buildStageSubject(
+                                              cfg: cfg,
+                                              stageSize: stageBox.biggest,
+                                              speedKmh: displaySpeed,
+                                              tapBounce: bounce,
+                                              darkSurface: darkSurface,
+                                            ),
+                                          ],
                                         );
                                       },
                                     ),
                                   ),
-                                ),
-
-                                // Stage bottom-left quick buttons (Customize + Reset Trip)
-                                Positioned(
-                                  left: 0,
-                                  bottom: 6,
-                                  child: Row(
-                                    children: <Widget>[
-                                      _StageMiniButton(
-                                        icon: Icons.tune_rounded,
-                                        tooltip: 'ปรับแต่งรถ / สัตว์ / ฉาก',
-                                        darkSurface: darkSurface,
-                                        accent: cfg.glowColor,
-                                        highlighted: true,
-                                        onTap: _openCustomizerSheet,
-                                      ),
-                                      const SizedBox(width: 8),
-                                      _StageMiniButton(
-                                        icon: Icons.restart_alt_rounded,
-                                        tooltip: 'รีเซ็ตระยะทางทริป',
-                                        darkSurface: darkSurface,
-                                        accent: cfg.glowColor,
-                                        onTap: () {
-                                          widget.drivingStateService
-                                              .resetTrip();
-                                          ScaffoldMessenger.of(context)
-                                              .showSnackBar(
-                                            const SnackBar(
-                                              content:
-                                                  Text('รีเซ็ตสถิติทริปแล้ว'),
-                                              duration: Duration(seconds: 2),
-                                            ),
-                                          );
-                                        },
-                                      ),
-                                    ],
-                                  ),
-                                ),
-
-                                // Stage bottom-right quick buttons (Test Drive + Day/Night)
-                                Positioned(
-                                  right: 0,
-                                  bottom: 6,
-                                  child: Row(
-                                    children: <Widget>[
-                                      _StageMiniButton(
-                                        icon: _testDrivePreview
-                                            ? Icons.stop_rounded
-                                            : Icons.speed_rounded,
-                                        label: _testDrivePreview
-                                            ? 'หยุดทดลอง'
-                                            : 'ทดลองวิ่ง',
-                                        tooltip:
-                                            'ทดลองวิ่งดูแอนิเมชันรถ/สัตว์ขยับตัว',
-                                        darkSurface: darkSurface,
-                                        accent: cfg.glowColor,
-                                        highlighted: _testDrivePreview,
-                                        onTap: () {
-                                          setState(() {
-                                            _testDrivePreview =
-                                                !_testDrivePreview;
-                                          });
-                                        },
-                                      ),
-                                      const SizedBox(width: 8),
-                                      _StageMiniButton(
-                                        icon: darkSurface
-                                            ? Icons.light_mode_rounded
-                                            : Icons.dark_mode_rounded,
-                                        tooltip: 'สลับกลางวัน / กลางคืน',
-                                        darkSurface: darkSurface,
-                                        accent: cfg.glowColor,
-                                        onTap: () {
-                                          final ThemeMode next = appIsDark
-                                              ? ThemeMode.light
-                                              : ThemeMode.dark;
-                                          widget.themeModeNotifier.value = next;
-                                          if (cfg.backdrop !=
-                                              LauncherBackdrop.autoDayNight) {
-                                            widget.configStore.update(
-                                              cfg.copyWith(
-                                                backdrop: LauncherBackdrop
-                                                    .autoDayNight,
-                                              ),
-                                            );
-                                          }
-                                        },
-                                      ),
-                                    ],
-                                  ),
-                                ),
-                              ],
+                                );
+                              },
                             ),
                           ),
 
-                          const SizedBox(height: 8),
+                          // Clean Centered Model/Mascot Badge Pill (Dedicated row — ZERO overlap!)
+                          _buildModelBadgePill(
+                            cfg: cfg,
+                            darkSurface: darkSurface,
+                            fgPrimary: fgPrimary,
+                          ),
+                          SizedBox(height: isCompactHeight ? 6 : 8),
 
-                          // Bottom Launcher Glass Dock (Media + App Shortcuts!)
+                          // Clean Stage Controls Bar (Left: Customize + Reset | Right: Test Drive + Theme)
+                          Row(
+                            children: <Widget>[
+                              _StageMiniButton(
+                                icon: Icons.tune_rounded,
+                                label: isWideDock ? 'ปรับแต่ง' : null,
+                                tooltip: 'ปรับแต่งรถ / สัตว์ / ฉาก',
+                                darkSurface: darkSurface,
+                                accent: cfg.glowColor,
+                                highlighted: true,
+                                onTap: _openCustomizerSheet,
+                              ),
+                              const SizedBox(width: 8),
+                              _StageMiniButton(
+                                icon: Icons.restart_alt_rounded,
+                                tooltip: 'รีเซ็ตระยะทางทริป',
+                                darkSurface: darkSurface,
+                                accent: cfg.glowColor,
+                                onTap: () {
+                                  widget.drivingStateService.resetTrip();
+                                  ScaffoldMessenger.of(context).showSnackBar(
+                                    const SnackBar(
+                                      content: Text('รีเซ็ตสถิติทริปแล้ว'),
+                                      duration: Duration(seconds: 2),
+                                    ),
+                                  );
+                                },
+                              ),
+                              const Spacer(),
+                              _StageMiniButton(
+                                icon: _testDrivePreview
+                                    ? Icons.stop_rounded
+                                    : Icons.speed_rounded,
+                                label: _testDrivePreview
+                                    ? 'หยุดทดลอง'
+                                    : 'ทดลองวิ่ง',
+                                tooltip: 'ทดลองวิ่งดูแอนิเมชันรถ/สัตว์ขยับตัว',
+                                darkSurface: darkSurface,
+                                accent: cfg.glowColor,
+                                highlighted: _testDrivePreview,
+                                onTap: () {
+                                  setState(() {
+                                    _testDrivePreview = !_testDrivePreview;
+                                  });
+                                },
+                              ),
+                              const SizedBox(width: 8),
+                              _StageMiniButton(
+                                icon: darkSurface
+                                    ? Icons.light_mode_rounded
+                                    : Icons.dark_mode_rounded,
+                                tooltip: 'สลับกลางวัน / กลางคืน',
+                                darkSurface: darkSurface,
+                                accent: cfg.glowColor,
+                                onTap: () {
+                                  final ThemeMode next = appIsDark
+                                      ? ThemeMode.light
+                                      : ThemeMode.dark;
+                                  widget.themeModeNotifier.value = next;
+                                  if (cfg.backdrop !=
+                                      LauncherBackdrop.autoDayNight) {
+                                    widget.configStore.update(
+                                      cfg.copyWith(
+                                        backdrop: LauncherBackdrop.autoDayNight,
+                                      ),
+                                    );
+                                  }
+                                },
+                              ),
+                            ],
+                          ),
+
+                          SizedBox(height: isCompactHeight ? 6 : 8),
+
+                          // Responsive Bottom Glass Dock
                           _buildBottomGlassDock(
                             cfg: cfg,
                             darkSurface: darkSurface,
-                            isLandscape: isLandscape,
+                            isWide: isWideDock,
                           ),
                         ],
                       ),
@@ -574,6 +561,213 @@ class _CarLauncherScreenState extends State<CarLauncherScreen>
           },
         );
       },
+    );
+  }
+
+  /// Renders the photorealistic 3D PNG car, 3D Pixar animal, or user's custom photo
+  /// with true locked proportions resting right on top of the 3D tilted turntable!
+  Widget _buildStageSubject({
+    required LauncherConfig cfg,
+    required Size stageSize,
+    required double speedKmh,
+    required double tapBounce,
+    required bool darkSurface,
+  }) {
+    final bool isMoving = speedKmh >= 2.0;
+    final double speedNorm = (speedKmh / 60.0).clamp(0.0, 1.5);
+
+    // Position subject right on the 3D turntable center (centerY = 0.72 of stage height)
+    final double turntableRx =
+        math.min(stageSize.width * 0.46, stageSize.height * 1.18);
+    final double maxSubjectW = cfg.character.isVehicle
+        ? math.min(stageSize.width * 0.88, turntableRx * 1.72)
+        : math.min(stageSize.width * 0.62, stageSize.height * 0.68);
+    final double maxSubjectH = cfg.character.isVehicle
+        ? math.min(stageSize.height * 0.66, maxSubjectW * 0.56)
+        : math.min(stageSize.height * 0.66, maxSubjectW * 1.05);
+
+    // Motion physics transform:
+    // - Cars: crisp suspension micro-bounce + subtle acceleration pitch
+    // - Cute 3D Animals: lively Pixar hop + squash-and-stretch + joyful trot sway!
+    double offsetY = 0.0;
+    double tiltRad = 0.0;
+    double scaleX = 1.0;
+    double scaleY = 1.0;
+
+    if (cfg.character.isVehicle) {
+      offsetY = isMoving
+          ? math.sin(_motionPhase * 2.2) * (1.5 + speedNorm * 2.2)
+          : math.sin(_ambientController.value * math.pi * 2) * 1.2;
+      tiltRad = isMoving
+          ? -0.008 * speedNorm + math.sin(_motionPhase * 1.4) * 0.008
+          : 0.0;
+      offsetY -= tapBounce * 14.0;
+    } else {
+      if (isMoving) {
+        final double hopWave = math.sin(_motionPhase * 2.0).abs();
+        offsetY = -hopWave * (10.0 + speedNorm * 12.0);
+        tiltRad = math.sin(_motionPhase * 2.0) * (0.055 + speedNorm * 0.03);
+        // Subtle Pixar squash-and-stretch!
+        scaleY = 1.0 + (hopWave - 0.5) * 0.07;
+        scaleX = 1.0 - (hopWave - 0.5) * 0.05;
+      } else {
+        final double breathe = math.sin(_ambientController.value * math.pi * 2);
+        offsetY = breathe * 2.5;
+        scaleY = 1.0 + breathe * 0.018;
+        scaleX = 1.0 - breathe * 0.012;
+      }
+      offsetY -= tapBounce * 20.0;
+    }
+
+    Widget imageWidget;
+    if (cfg.character.isCustomPhoto &&
+        cfg.customPhotoPath != null &&
+        File(cfg.customPhotoPath!).existsSync()) {
+      imageWidget = ClipRRect(
+        borderRadius: BorderRadius.circular(22),
+        child: Container(
+          decoration: BoxDecoration(
+            border: Border.all(
+              color: cfg.glowColor.withValues(alpha: 0.7),
+              width: 2,
+            ),
+            borderRadius: BorderRadius.circular(22),
+          ),
+          child: Image.file(
+            File(cfg.customPhotoPath!),
+            fit: BoxFit.cover,
+          ),
+        ),
+      );
+    } else if (cfg.character.isAnimal && cfg.character.petAssetPath != null) {
+      imageWidget = Image.asset(
+        cfg.character.petAssetPath!,
+        fit: BoxFit.contain,
+        filterQuality: FilterQuality.high,
+      );
+    } else {
+      final CarBodyStyle style = cfg.carModel.bodyStyle;
+      final Widget rawCar = Image.asset(
+        style.assetPath,
+        fit: BoxFit.contain,
+        filterQuality: FilterQuality.high,
+      );
+      // Keep natural studio finish 100% pure; apply tasteful metallic hue shift
+      // only when the user explicitly selects an alternate paint color.
+      if (cfg.carColorValue == style.naturalPaintColorValue) {
+        imageWidget = rawCar;
+      } else {
+        final Color tint = Color.lerp(Colors.white, cfg.carColor, 0.56)!;
+        imageWidget = ColorFiltered(
+          colorFilter: ColorFilter.mode(tint, BlendMode.modulate),
+          child: rawCar,
+        );
+      }
+    }
+
+    // Align bottom of subject directly onto the 3D turntable surface (74% down stage)
+    final double bottomInset = stageSize.height * 0.25;
+
+    return Positioned(
+      bottom: bottomInset,
+      child: Transform.translate(
+        offset: Offset(0, offsetY),
+        child: Transform.rotate(
+          angle: tiltRad,
+          child: Transform.scale(
+            scaleX: scaleX,
+            scaleY: scaleY,
+            alignment: Alignment.bottomCenter,
+            child: SizedBox(
+              width: maxSubjectW,
+              height: maxSubjectH,
+              child: imageWidget,
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _buildModelBadgePill({
+    required LauncherConfig cfg,
+    required bool darkSurface,
+    required Color fgPrimary,
+  }) {
+    final String label = cfg.character.isVehicle
+        ? cfg.carModel.fullName
+        : cfg.character.displayName;
+    final String? pt = cfg.character.isVehicle ? cfg.carModel.powertrain : null;
+
+    return InkWell(
+      borderRadius: BorderRadius.circular(16),
+      onTap: _openCustomizerSheet,
+      child: Container(
+        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 5),
+        decoration: BoxDecoration(
+          color: darkSurface
+              ? Colors.black.withValues(alpha: 0.45)
+              : Colors.white.withValues(alpha: 0.78),
+          borderRadius: BorderRadius.circular(16),
+          border: Border.all(
+            color: darkSurface
+                ? cfg.glowColor.withValues(alpha: 0.45)
+                : Colors.black12,
+          ),
+        ),
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: <Widget>[
+            Icon(
+              cfg.character.isVehicle
+                  ? Icons.directions_car_filled_rounded
+                  : (cfg.character.isCustomPhoto
+                      ? Icons.photo_rounded
+                      : Icons.pets_rounded),
+              size: 14,
+              color: darkSurface ? cfg.glowColor : const Color(0xFF0284C7),
+            ),
+            const SizedBox(width: 6),
+            Flexible(
+              child: Text(
+                label,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: TextStyle(
+                  fontSize: 12,
+                  fontWeight: FontWeight.w700,
+                  color: fgPrimary,
+                ),
+              ),
+            ),
+            if (pt != null) ...<Widget>[
+              const SizedBox(width: 6),
+              Container(
+                padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 1),
+                decoration: BoxDecoration(
+                  color: ThaiCarCatalog.powertrainColor(pt)
+                      .withValues(alpha: 0.18),
+                  borderRadius: BorderRadius.circular(6),
+                ),
+                child: Text(
+                  pt,
+                  style: TextStyle(
+                    fontSize: 9,
+                    fontWeight: FontWeight.w800,
+                    color: ThaiCarCatalog.powertrainColor(pt),
+                  ),
+                ),
+              ),
+            ],
+            const SizedBox(width: 3),
+            Icon(
+              Icons.keyboard_arrow_down_rounded,
+              size: 15,
+              color: fgPrimary.withValues(alpha: 0.65),
+            ),
+          ],
+        ),
+      ),
     );
   }
 
@@ -589,10 +783,10 @@ class _CarLauncherScreenState extends State<CarLauncherScreen>
         Text(
           _formatClock(_now),
           style: TextStyle(
-            fontSize: compact ? 38 : 46,
+            fontSize: compact ? 36 : 46,
             height: 1.0,
             fontWeight: FontWeight.w300,
-            letterSpacing: -1.5,
+            letterSpacing: -1.4,
             fontFeatures: const <FontFeature>[FontFeature.tabularFigures()],
             color: fgPrimary,
           ),
@@ -600,14 +794,16 @@ class _CarLauncherScreenState extends State<CarLauncherScreen>
         const SizedBox(height: 3),
         Text(
           _formatDate(_now),
+          maxLines: 1,
+          overflow: TextOverflow.ellipsis,
           style: TextStyle(
-            fontSize: compact ? 12 : 13,
+            fontSize: compact ? 11.5 : 13,
             fontWeight: FontWeight.w500,
             color: fgMuted,
           ),
         ),
         if (cfg.showWeather) ...<Widget>[
-          const SizedBox(height: 10),
+          const SizedBox(height: 8),
           InkWell(
             borderRadius: BorderRadius.circular(10),
             onTap: () => _refreshWeather(force: true),
@@ -617,8 +813,8 @@ class _CarLauncherScreenState extends State<CarLauncherScreen>
                 Row(
                   mainAxisSize: MainAxisSize.min,
                   children: <Widget>[
-                    Icon(_weather.icon, size: 16, color: Colors.amberAccent),
-                    const SizedBox(width: 6),
+                    Icon(_weather.icon, size: 15, color: Colors.amberAccent),
+                    const SizedBox(width: 5),
                     Text(
                       '${_weather.temperatureC.toStringAsFixed(0)}° ${_weather.conditionLabel}',
                       style: TextStyle(
@@ -629,32 +825,28 @@ class _CarLauncherScreenState extends State<CarLauncherScreen>
                     ),
                   ],
                 ),
-                const SizedBox(height: 3),
+                const SizedBox(height: 2),
                 Row(
                   mainAxisSize: MainAxisSize.min,
                   children: <Widget>[
-                    Icon(
-                      Icons.water_drop_outlined,
-                      size: 14,
-                      color: fgMuted,
-                    ),
-                    const SizedBox(width: 6),
+                    Icon(Icons.water_drop_outlined, size: 13, color: fgMuted),
+                    const SizedBox(width: 5),
                     Text(
                       '${_weather.rainChancePercent}% โอกาสฝนตก',
                       style: TextStyle(fontSize: 11, color: fgMuted),
                     ),
                   ],
                 ),
-                const SizedBox(height: 3),
+                const SizedBox(height: 2),
                 Row(
                   mainAxisSize: MainAxisSize.min,
                   children: <Widget>[
-                    Icon(Icons.air_rounded, size: 14, color: _weather.pm25Color),
-                    const SizedBox(width: 6),
+                    Icon(Icons.air_rounded, size: 13, color: _weather.pm25Color),
+                    const SizedBox(width: 5),
                     Text(
                       '${_weather.pm25.toStringAsFixed(0)} ',
                       style: TextStyle(
-                        fontSize: 12,
+                        fontSize: 11.5,
                         fontWeight: FontWeight.w800,
                         color: _weather.pm25Color,
                       ),
@@ -692,7 +884,7 @@ class _CarLauncherScreenState extends State<CarLauncherScreen>
         Text(
           displaySpeed.toStringAsFixed(0),
           style: TextStyle(
-            fontSize: compact ? 42 : 52,
+            fontSize: compact ? 38 : 50,
             height: 0.95,
             fontWeight: FontWeight.w300,
             fontFeatures: const <FontFeature>[FontFeature.tabularFigures()],
@@ -708,21 +900,21 @@ class _CarLauncherScreenState extends State<CarLauncherScreen>
           ),
         ),
         if (cfg.showTripStats) ...<Widget>[
-          const SizedBox(height: 10),
+          const SizedBox(height: 8),
           _TripStatRow(
             label: 'avg ${avgSpeed.toStringAsFixed(0)} km/h',
             icon: Icons.speed_rounded,
             fgPrimary: fgPrimary,
             fgMuted: fgMuted,
           ),
-          const SizedBox(height: 4),
+          const SizedBox(height: 3),
           _TripStatRow(
             label: '$mins min',
             icon: Icons.timer_outlined,
             fgPrimary: fgPrimary,
             fgMuted: fgMuted,
           ),
-          const SizedBox(height: 4),
+          const SizedBox(height: 3),
           _TripStatRow(
             label: '${distKm.toStringAsFixed(1)} km',
             icon: Icons.add_road_rounded,
@@ -737,77 +929,78 @@ class _CarLauncherScreenState extends State<CarLauncherScreen>
   Widget _buildBottomGlassDock({
     required LauncherConfig cfg,
     required bool darkSurface,
-    required bool isLandscape,
+    required bool isWide,
   }) {
     final Color dockBg = darkSurface
         ? const Color(0xCC0D1821)
-        : const Color(0xE6FFFFFF);
+        : const Color(0xEBFFFFFF);
     final Color dockBorder = darkSurface
         ? cfg.glowColor.withValues(alpha: 0.30)
         : const Color(0xFFD5DDE8);
+    final double btnSize = isWide ? 42 : 38;
 
     return Container(
       padding: EdgeInsets.symmetric(
-        horizontal: isLandscape ? 12 : 10,
-        vertical: 8,
+        horizontal: isWide ? 12 : 8,
+        vertical: 7,
       ),
       decoration: BoxDecoration(
         color: dockBg,
-        borderRadius: BorderRadius.circular(24),
+        borderRadius: BorderRadius.circular(22),
         border: Border.all(color: dockBorder, width: 1.2),
         boxShadow: <BoxShadow>[
           BoxShadow(
             color: Colors.black.withValues(alpha: darkSurface ? 0.35 : 0.08),
-            blurRadius: 18,
-            offset: const Offset(0, 6),
+            blurRadius: 16,
+            offset: const Offset(0, 5),
           ),
         ],
       ),
       child: Row(
         children: <Widget>[
-          // Left quick-launch app buttons
           _DockAppButton(
             icon: Icons.play_arrow_rounded,
             bgColor: const Color(0xFFFF0000),
             tooltip: 'YouTube',
+            size: btnSize,
             onTap: () => widget.onOpenBrowserUrl('https://m.youtube.com'),
           ),
-          const SizedBox(width: 8),
+          const SizedBox(width: 6),
           _DockAppButton(
             icon: Icons.send_rounded,
             bgColor: const Color(0xFF229ED9),
             tooltip: 'Telegram',
+            size: btnSize,
             onTap: () => widget.onOpenBrowserUrl('https://web.telegram.org'),
           ),
-          if (isLandscape) ...<Widget>[
-            const SizedBox(width: 8),
+          if (isWide) ...<Widget>[
+            const SizedBox(width: 6),
             _DockAppButton(
               icon: Icons.ondemand_video_rounded,
               bgColor: const Color(0xFF6366F1),
               tooltip: 'วิดีโอในเครื่อง',
+              size: btnSize,
               onTap: () => widget.onSwitchTab(2),
             ),
           ],
-          const SizedBox(width: 10),
-
-          // Center Live Media / Radio Controller Pill (matches reference screenshot!)
+          const SizedBox(width: 8),
           Expanded(
-            child: _buildDockMediaPill(cfg, darkSurface),
+            child: _buildDockMediaPill(cfg, darkSurface, isWide: isWide),
           ),
-
-          const SizedBox(width: 10),
-          // Right quick-launch buttons
+          const SizedBox(width: 8),
           _DockAppButton(
             icon: Icons.radio_rounded,
             bgColor: const Color(0xFF16A34A),
             tooltip: 'คลังสถานีวิทยุ GoCar',
+            size: btnSize,
             onTap: widget.onOpenRadioSheet,
           ),
-          const SizedBox(width: 8),
+          const SizedBox(width: 6),
           _DockAppButton(
             icon: Icons.ev_station_rounded,
             bgColor: const Color(0xFF0284C7),
             tooltip: 'แผนที่จุดชาร์จ EV',
+            size: btnSize,
             onTap: () => widget.onSwitchTab(3),
           ),
         ],
@@ -815,7 +1008,11 @@ class _CarLauncherScreenState extends State<CarLauncherScreen>
     );
   }
 
-  Widget _buildDockMediaPill(LauncherConfig cfg, bool darkSurface) {
+  Widget _buildDockMediaPill(
+    LauncherConfig cfg,
+    bool darkSurface, {
+    required bool isWide,
+  }) {
     final Color pillBg = darkSurface
         ? const Color(0xFF091118)
         : const Color(0xFFF1F5F9);
@@ -833,14 +1030,14 @@ class _CarLauncherScreenState extends State<CarLauncherScreen>
           builder: (_, AsyncSnapshot<PlaybackState> stateSnap) {
             final bool playing = stateSnap.data?.playing ?? false;
             return InkWell(
-              borderRadius: BorderRadius.circular(18),
+              borderRadius: BorderRadius.circular(16),
               onTap: widget.onOpenRadioSheet,
               child: Container(
-                height: 46,
-                padding: const EdgeInsets.symmetric(horizontal: 10),
+                height: isWide ? 44 : 40,
+                padding: EdgeInsets.symmetric(horizontal: isWide ? 10 : 8),
                 decoration: BoxDecoration(
                   color: pillBg,
-                  borderRadius: BorderRadius.circular(18),
+                  borderRadius: BorderRadius.circular(16),
                 ),
                 child: Row(
                   children: <Widget>[
@@ -854,41 +1051,45 @@ class _CarLauncherScreenState extends State<CarLauncherScreen>
                             maxLines: 1,
                             overflow: TextOverflow.ellipsis,
                             style: TextStyle(
-                              fontSize: 12,
+                              fontSize: isWide ? 12 : 11,
                               fontWeight: FontWeight.w700,
                               color: titleColor,
                             ),
                           ),
-                          Text(
-                            item?.artist ?? 'แตะเพื่อเลือกสถานี',
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                            style: TextStyle(fontSize: 10, color: subColor),
-                          ),
+                          if (isWide)
+                            Text(
+                              item?.artist ?? 'แตะเพื่อเลือกสถานี',
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: TextStyle(fontSize: 10, color: subColor),
+                            ),
                         ],
                       ),
                     ),
-                    IconButton(
-                      padding: EdgeInsets.zero,
-                      constraints:
-                          const BoxConstraints(minWidth: 28, minHeight: 28),
-                      icon: Icon(
-                        Icons.skip_previous_rounded,
-                        size: 20,
-                        color: titleColor,
+                    if (isWide)
+                      IconButton(
+                        padding: EdgeInsets.zero,
+                        constraints:
+                            const BoxConstraints(minWidth: 28, minHeight: 28),
+                        icon: Icon(
+                          Icons.skip_previous_rounded,
+                          size: 20,
+                          color: titleColor,
+                        ),
+                        onPressed: widget.audioHandler.skipToPrevious,
                       ),
-                      onPressed: widget.audioHandler.skipToPrevious,
-                    ),
                     IconButton(
                       padding: EdgeInsets.zero,
                       constraints:
-                          const BoxConstraints(minWidth: 34, minHeight: 34),
+                          const BoxConstraints(minWidth: 32, minHeight: 32),
                       icon: Icon(
                         playing
                             ? Icons.pause_circle_filled_rounded
                             : Icons.play_circle_filled_rounded,
-                        size: 30,
-                        color: darkSurface ? cfg.glowColor : const Color(0xFF0F172A),
+                        size: 28,
+                        color: darkSurface
+                            ? cfg.glowColor
+                            : const Color(0xFF0F172A),
                       ),
                       onPressed: () {
                         if (playing) {
@@ -898,17 +1099,18 @@ class _CarLauncherScreenState extends State<CarLauncherScreen>
                         }
                       },
                     ),
-                    IconButton(
-                      padding: EdgeInsets.zero,
-                      constraints:
-                          const BoxConstraints(minWidth: 28, minHeight: 28),
-                      icon: Icon(
-                        Icons.skip_next_rounded,
-                        size: 20,
-                        color: titleColor,
+                    if (isWide)
+                      IconButton(
+                        padding: EdgeInsets.zero,
+                        constraints:
+                            const BoxConstraints(minWidth: 28, minHeight: 28),
+                        icon: Icon(
+                          Icons.skip_next_rounded,
+                          size: 20,
+                          color: titleColor,
+                        ),
+                        onPressed: widget.audioHandler.skipToNext,
                       ),
-                      onPressed: widget.audioHandler.skipToNext,
-                    ),
                   ],
                 ),
               ),
@@ -940,10 +1142,13 @@ class _CarLauncherScreenState extends State<CarLauncherScreen>
                   brand: selectedBrand,
                   query: carSearchQuery,
                 );
+                final int modeIdx = cfg.character.isVehicle
+                    ? 0
+                    : (cfg.character.isAnimal ? 1 : 2);
 
                 return DraggableScrollableSheet(
                   expand: false,
-                  initialChildSize: 0.84,
+                  initialChildSize: 0.85,
                   minChildSize: 0.50,
                   maxChildSize: 0.95,
                   builder: (_, ScrollController scrollController) {
@@ -960,9 +1165,9 @@ class _CarLauncherScreenState extends State<CarLauncherScreen>
                             const SizedBox(width: 8),
                             const Expanded(
                               child: Text(
-                                'ปรับแต่ง GoCar Launcher',
+                                'ปรับแต่ง GoCar 3D Launcher',
                                 style: TextStyle(
-                                  fontSize: 19,
+                                  fontSize: 18,
                                   fontWeight: FontWeight.w800,
                                 ),
                               ),
@@ -986,40 +1191,143 @@ class _CarLauncherScreenState extends State<CarLauncherScreen>
                             ),
                           ],
                         ),
-                        const SizedBox(height: 14),
+                        const SizedBox(height: 12),
 
-                        // Mode Toggle: All Thailand Cars vs Cute Animated Animals
+                        // Mode Toggle: Thailand Cars | 3D Cute Animals | My Own Photo
                         SizedBox(
                           width: double.infinity,
-                          child: SegmentedButton<bool>(
-                            segments: const <ButtonSegment<bool>>[
-                              ButtonSegment<bool>(
-                                value: true,
-                                icon: Icon(Icons.directions_car_rounded),
-                                label: Text('รถยนต์ (ทุกค่ายในไทย)'),
+                          child: SegmentedButton<int>(
+                            segments: const <ButtonSegment<int>>[
+                              ButtonSegment<int>(
+                                value: 0,
+                                icon: Icon(Icons.directions_car_rounded, size: 17),
+                                label: Text('รถยนต์ไทย', style: TextStyle(fontSize: 12)),
                               ),
-                              ButtonSegment<bool>(
-                                value: false,
-                                icon: Icon(Icons.pets_rounded),
-                                label: Text('สัตว์น่ารัก'),
+                              ButtonSegment<int>(
+                                value: 1,
+                                icon: Icon(Icons.pets_rounded, size: 17),
+                                label: Text('สัตว์ 3D', style: TextStyle(fontSize: 12)),
+                              ),
+                              ButtonSegment<int>(
+                                value: 2,
+                                icon: Icon(Icons.photo_rounded, size: 17),
+                                label: Text('รูปของฉัน', style: TextStyle(fontSize: 12)),
                               ),
                             ],
-                            selected: <bool>{cfg.character.isVehicle},
-                            onSelectionChanged: (Set<bool> sel) {
-                              final bool pickCar = sel.first;
-                              widget.configStore.update(
-                                cfg.copyWith(
-                                  character: pickCar
-                                      ? LauncherCharacter.car
-                                      : LauncherCharacter.shibaInu,
-                                ),
-                              );
+                            selected: <int>{modeIdx},
+                            onSelectionChanged: (Set<int> sel) {
+                              final int next = sel.first;
+                              if (next == 0) {
+                                widget.configStore.update(
+                                  cfg.copyWith(character: LauncherCharacter.car),
+                                );
+                              } else if (next == 1) {
+                                widget.configStore.update(
+                                  cfg.copyWith(
+                                    character: LauncherCharacter.shibaInu,
+                                  ),
+                                );
+                              } else {
+                                _pickCustomPhotoFromDevice(cfg);
+                              }
                             },
                           ),
                         ),
                         const SizedBox(height: 14),
 
-                        if (cfg.character.isVehicle) ...<Widget>[
+                        if (modeIdx == 0) ...<Widget>[
+                          // Live 3D Preview Card of selected Car
+                          Container(
+                            height: 112,
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 14,
+                              vertical: 8,
+                            ),
+                            decoration: BoxDecoration(
+                              gradient: LinearGradient(
+                                colors: isDark
+                                    ? const <Color>[
+                                        Color(0xFF0A1420),
+                                        Color(0xFF132436),
+                                      ]
+                                    : const <Color>[
+                                        Color(0xFFE8EFF6),
+                                        Color(0xFFF8FAFC),
+                                      ],
+                              ),
+                              borderRadius: BorderRadius.circular(18),
+                              border: Border.all(
+                                color: cfg.glowColor.withValues(alpha: 0.4),
+                              ),
+                            ),
+                            child: Row(
+                              children: <Widget>[
+                                Expanded(
+                                  flex: 5,
+                                  child: Image.asset(
+                                    cfg.carModel.bodyStyle.assetPath,
+                                    fit: BoxFit.contain,
+                                  ),
+                                ),
+                                const SizedBox(width: 12),
+                                Expanded(
+                                  flex: 4,
+                                  child: Column(
+                                    mainAxisAlignment: MainAxisAlignment.center,
+                                    crossAxisAlignment:
+                                        CrossAxisAlignment.start,
+                                    children: <Widget>[
+                                      Text(
+                                        cfg.carModel.brand,
+                                        style: TextStyle(
+                                          fontSize: 11,
+                                          color: isDark
+                                              ? Colors.white60
+                                              : const Color(0xFF64748B),
+                                        ),
+                                      ),
+                                      Text(
+                                        cfg.carModel.model,
+                                        maxLines: 2,
+                                        overflow: TextOverflow.ellipsis,
+                                        style: const TextStyle(
+                                          fontSize: 16,
+                                          fontWeight: FontWeight.w800,
+                                        ),
+                                      ),
+                                      const SizedBox(height: 4),
+                                      Container(
+                                        padding: const EdgeInsets.symmetric(
+                                          horizontal: 8,
+                                          vertical: 2,
+                                        ),
+                                        decoration: BoxDecoration(
+                                          color: ThaiCarCatalog.powertrainColor(
+                                            cfg.carModel.powertrain,
+                                          ).withValues(alpha: 0.18),
+                                          borderRadius:
+                                              BorderRadius.circular(8),
+                                        ),
+                                        child: Text(
+                                          cfg.carModel.powertrain,
+                                          style: TextStyle(
+                                            fontSize: 10,
+                                            fontWeight: FontWeight.w800,
+                                            color:
+                                                ThaiCarCatalog.powertrainColor(
+                                              cfg.carModel.powertrain,
+                                            ),
+                                          ),
+                                        ),
+                                      ),
+                                    ],
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                          const SizedBox(height: 12),
+
                           // Search Car Brand or Model
                           TextField(
                             controller: carSearchCtrl,
@@ -1058,9 +1366,9 @@ class _CarLauncherScreenState extends State<CarLauncherScreen>
                           ),
                           const SizedBox(height: 10),
 
-                          // Brand Filter Chips (20+ Thailand Brands)
+                          // Brand Filter Chips
                           SizedBox(
-                            height: 38,
+                            height: 36,
                             child: ListView(
                               scrollDirection: Axis.horizontal,
                               children: <Widget>[
@@ -1099,14 +1407,12 @@ class _CarLauncherScreenState extends State<CarLauncherScreen>
                           ),
                           const SizedBox(height: 10),
 
-                          // Scrollable Model Cards Grid
+                          // Scrollable Model Grid
                           SizedBox(
-                            height: 196,
+                            height: 184,
                             child: filteredModels.isEmpty
                                 ? const Center(
-                                    child: Text(
-                                      'ไม่พบรุ่นรถที่ค้นหา ลองพิมพ์ชื่อยี่ห้อหรือรุ่นอื่น',
-                                    ),
+                                    child: Text('ไม่พบรุ่นรถที่ค้นหา'),
                                   )
                                 : GridView.builder(
                                     gridDelegate:
@@ -1131,13 +1437,15 @@ class _CarLauncherScreenState extends State<CarLauncherScreen>
                                           cfg.copyWith(
                                             character: LauncherCharacter.car,
                                             carModelId: m.id,
-                                            carColorValue: m.defaultColorValue,
+                                            carColorValue: m
+                                                .bodyStyle
+                                                .naturalPaintColorValue,
                                           ),
                                         ),
                                         child: Container(
                                           padding: const EdgeInsets.symmetric(
                                             horizontal: 10,
-                                            vertical: 7,
+                                            vertical: 6,
                                           ),
                                           decoration: BoxDecoration(
                                             color: active
@@ -1227,9 +1535,9 @@ class _CarLauncherScreenState extends State<CarLauncherScreen>
                                     },
                                   ),
                           ),
-                          const SizedBox(height: 16),
+                          const SizedBox(height: 14),
 
-                          // Car Paint Swatches (Chery Q 5 official colors + classic Thai paints)
+                          // Car Paint Swatches
                           const Text(
                             'สีตัวถังรถ (รวม 5 สีแท้ของ Chery Q)',
                             style: TextStyle(fontWeight: FontWeight.w700),
@@ -1265,8 +1573,8 @@ class _CarLauncherScreenState extends State<CarLauncherScreen>
                                     mainAxisSize: MainAxisSize.min,
                                     children: <Widget>[
                                       Container(
-                                        width: 16,
-                                        height: 16,
+                                        width: 15,
+                                        height: 15,
                                         decoration: BoxDecoration(
                                           color: Color(preset.value),
                                           shape: BoxShape.circle,
@@ -1286,42 +1594,108 @@ class _CarLauncherScreenState extends State<CarLauncherScreen>
                               );
                             }).toList(),
                           ),
-                        ] else ...<Widget>[
-                          // Cute Animated Animals Picker
+                        ] else if (modeIdx == 1) ...<Widget>[
+                          // 3D Pixar Cute Animals Visual Card Grid!
                           const Text(
-                            'เลือกสัตว์น่ารัก (วิ่ง/กระโดดขยับตัวตอนขับ)',
+                            'เลือกสัตว์น่ารัก 3D (กระโดด/วิ่งดุ๊กดิ๊กตามความเร็วรถ)',
                             style: TextStyle(fontWeight: FontWeight.w700),
                           ),
-                          const SizedBox(height: 8),
-                          Wrap(
-                            spacing: 8,
-                            runSpacing: 8,
+                          const SizedBox(height: 10),
+                          GridView.count(
+                            shrinkWrap: true,
+                            physics: const NeverScrollableScrollPhysics(),
+                            crossAxisCount: 2,
+                            crossAxisSpacing: 10,
+                            mainAxisSpacing: 10,
+                            childAspectRatio: 1.25,
                             children: LauncherCharacter.values
                                 .where((LauncherCharacter c) => c.isAnimal)
-                                .map((LauncherCharacter c) {
-                              return ChoiceChip(
-                                avatar: const Icon(Icons.pets_rounded, size: 16),
-                                label: Text(c.displayName),
-                                selected: cfg.character == c,
-                                onSelected: (_) => widget.configStore.update(
-                                  cfg.copyWith(character: c),
+                                .map((LauncherCharacter pet) {
+                              final bool selected = cfg.character == pet;
+                              return InkWell(
+                                borderRadius: BorderRadius.circular(18),
+                                onTap: () => widget.configStore.update(
+                                  cfg.copyWith(character: pet),
+                                ),
+                                child: Container(
+                                  padding: const EdgeInsets.all(10),
+                                  decoration: BoxDecoration(
+                                    color: selected
+                                        ? const Color(0xFF10B981)
+                                            .withValues(alpha: 0.16)
+                                        : (isDark
+                                            ? const Color(0xFF151F33)
+                                            : const Color(0xFFF8FAFC)),
+                                    borderRadius: BorderRadius.circular(18),
+                                    border: Border.all(
+                                      color: selected
+                                          ? const Color(0xFF10B981)
+                                          : (isDark
+                                              ? const Color(0xFF26334D)
+                                              : const Color(0xFFE2E8F0)),
+                                      width: selected ? 2 : 1,
+                                    ),
+                                  ),
+                                  child: Column(
+                                    children: <Widget>[
+                                      Expanded(
+                                        child: Image.asset(
+                                          pet.petAssetPath!,
+                                          fit: BoxFit.contain,
+                                        ),
+                                      ),
+                                      const SizedBox(height: 6),
+                                      Text(
+                                        pet.displayName,
+                                        style: const TextStyle(
+                                          fontSize: 13,
+                                          fontWeight: FontWeight.w800,
+                                        ),
+                                      ),
+                                    ],
+                                  ),
                                 ),
                               );
                             }).toList(),
                           ),
+                        ] else ...<Widget>[
+                          // Custom User Photo Section
+                          Container(
+                            padding: const EdgeInsets.all(16),
+                            decoration: BoxDecoration(
+                              color: isDark
+                                  ? const Color(0xFF151F33)
+                                  : const Color(0xFFF8FAFC),
+                              borderRadius: BorderRadius.circular(18),
+                            ),
+                            child: Column(
+                              children: <Widget>[
+                                const Text(
+                                  'ใช้รูปรถจริงหรือรูปสัตว์เลี้ยงของคุณจากเครื่อง',
+                                  textAlign: TextAlign.center,
+                                  style: TextStyle(fontWeight: FontWeight.w700),
+                                ),
+                                const SizedBox(height: 12),
+                                FilledButton.icon(
+                                  onPressed: () =>
+                                      _pickCustomPhotoFromDevice(cfg),
+                                  icon: const Icon(Icons.photo_library_rounded),
+                                  label: const Text('เลือกรูปจากอัลบั้มในเครื่อง'),
+                                ),
+                              ],
+                            ),
+                          ),
                         ],
 
                         const SizedBox(height: 16),
-                        Text(
-                          cfg.character.isVehicle
-                              ? 'สีไฟวงเข็มทิศ 3 มิติ'
-                              : 'สีไฟวงเข็มทิศ & ผ้าพันคอน้อง',
-                          style: const TextStyle(fontWeight: FontWeight.w700),
+                        const Text(
+                          'สีไฟจานเข็มทิศ 3 มิติ',
+                          style: TextStyle(fontWeight: FontWeight.w700),
                         ),
                         const SizedBox(height: 8),
                         Wrap(
-                          spacing: 10,
-                          runSpacing: 10,
+                          spacing: 8,
+                          runSpacing: 8,
                           children:
                               LauncherConfig.glowColorPresets.map((preset) {
                             final bool selected =
@@ -1349,8 +1723,8 @@ class _CarLauncherScreenState extends State<CarLauncherScreen>
                                   mainAxisSize: MainAxisSize.min,
                                   children: <Widget>[
                                     Container(
-                                      width: 16,
-                                      height: 16,
+                                      width: 15,
+                                      height: 15,
                                       decoration: BoxDecoration(
                                         color: Color(preset.value),
                                         shape: BoxShape.circle,
@@ -1389,7 +1763,7 @@ class _CarLauncherScreenState extends State<CarLauncherScreen>
                         ),
 
                         if (_testDrivePreview) ...<Widget>[
-                          const SizedBox(height: 16),
+                          const SizedBox(height: 14),
                           Row(
                             mainAxisAlignment: MainAxisAlignment.spaceBetween,
                             children: <Widget>[
@@ -1418,7 +1792,7 @@ class _CarLauncherScreenState extends State<CarLauncherScreen>
                           ),
                         ],
 
-                        const SizedBox(height: 12),
+                        const SizedBox(height: 10),
                         SwitchListTile(
                           contentPadding: EdgeInsets.zero,
                           title: const Text('แสดงสภาพอากาศ & PM 2.5'),
@@ -1470,14 +1844,14 @@ class _TripStatRow extends StatelessWidget {
         Text(
           label,
           style: TextStyle(
-            fontSize: 12,
+            fontSize: 11.5,
             fontWeight: FontWeight.w600,
             fontFeatures: const <FontFeature>[FontFeature.tabularFigures()],
             color: fgPrimary,
           ),
         ),
-        const SizedBox(width: 6),
-        Icon(icon, size: 15, color: fgMuted),
+        const SizedBox(width: 5),
+        Icon(icon, size: 14, color: fgMuted),
       ],
     );
   }
@@ -1508,7 +1882,7 @@ class _StageMiniButton extends StatelessWidget {
         ? accent.withValues(alpha: darkSurface ? 0.24 : 0.18)
         : (darkSurface
             ? Colors.white.withValues(alpha: 0.10)
-            : Colors.white.withValues(alpha: 0.72));
+            : Colors.white.withValues(alpha: 0.78));
     final Color fg = highlighted
         ? (darkSurface ? accent : const Color(0xFF0F172A))
         : (darkSurface ? Colors.white : const Color(0xFF1E293B));
@@ -1561,26 +1935,28 @@ class _DockAppButton extends StatelessWidget {
     required this.bgColor,
     required this.tooltip,
     required this.onTap,
+    this.size = 40,
   });
 
   final IconData icon;
   final Color bgColor;
   final String tooltip;
   final VoidCallback onTap;
+  final double size;
 
   @override
   Widget build(BuildContext context) {
     return Tooltip(
       message: tooltip,
       child: InkWell(
-        borderRadius: BorderRadius.circular(14),
+        borderRadius: BorderRadius.circular(13),
         onTap: onTap,
         child: Container(
-          width: 42,
-          height: 42,
+          width: size,
+          height: size,
           decoration: BoxDecoration(
             color: bgColor,
-            borderRadius: BorderRadius.circular(14),
+            borderRadius: BorderRadius.circular(13),
             boxShadow: <BoxShadow>[
               BoxShadow(
                 color: bgColor.withValues(alpha: 0.35),
@@ -1589,7 +1965,7 @@ class _DockAppButton extends StatelessWidget {
               ),
             ],
           ),
-          child: Icon(icon, color: Colors.white, size: 22),
+          child: Icon(icon, color: Colors.white, size: size * 0.52),
         ),
       ),
     );

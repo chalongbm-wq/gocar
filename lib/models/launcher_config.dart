@@ -13,11 +13,19 @@ enum LauncherCharacter {
   orangeCat,
   panda,
   bunny,
+
+  /// Custom user-picked photo from the device's Photos / Gallery.
+  customPhoto,
 }
 
 extension LauncherCharacterX on LauncherCharacter {
   bool get isVehicle => this == LauncherCharacter.car;
-  bool get isAnimal => !isVehicle;
+  bool get isCustomPhoto => this == LauncherCharacter.customPhoto;
+  bool get isAnimal =>
+      this == LauncherCharacter.shibaInu ||
+      this == LauncherCharacter.orangeCat ||
+      this == LauncherCharacter.panda ||
+      this == LauncherCharacter.bunny;
 
   String get displayName {
     switch (this) {
@@ -31,6 +39,24 @@ extension LauncherCharacterX on LauncherCharacter {
         return 'น้องแพนด้า';
       case LauncherCharacter.bunny:
         return 'น้องกระต่าย';
+      case LauncherCharacter.customPhoto:
+        return 'รูปของฉัน';
+    }
+  }
+
+  String? get petAssetPath {
+    switch (this) {
+      case LauncherCharacter.shibaInu:
+        return 'assets/images/launcher/pet_shiba.png';
+      case LauncherCharacter.orangeCat:
+        return 'assets/images/launcher/pet_cat.png';
+      case LauncherCharacter.panda:
+        return 'assets/images/launcher/pet_panda.png';
+      case LauncherCharacter.bunny:
+        return 'assets/images/launcher/pet_bunny.png';
+      case LauncherCharacter.car:
+      case LauncherCharacter.customPhoto:
+        return null;
     }
   }
 }
@@ -65,6 +91,7 @@ class LauncherConfig {
   const LauncherConfig({
     this.character = LauncherCharacter.car,
     this.carModelId = ThaiCarCatalog.defaultCarId,
+    this.customPhotoPath,
     this.backdrop = LauncherBackdrop.autoDayNight,
     this.carColorValue = 0xFFDDD4C1, // Official Chery Q Creamy Beige default!
     this.glowColorValue = 0xFF34D399,
@@ -74,6 +101,7 @@ class LauncherConfig {
 
   final LauncherCharacter character;
   final String carModelId;
+  final String? customPhotoPath;
   final LauncherBackdrop backdrop;
   final int carColorValue;
   final int glowColorValue;
@@ -97,6 +125,8 @@ class LauncherConfig {
   LauncherConfig copyWith({
     LauncherCharacter? character,
     String? carModelId,
+    String? customPhotoPath,
+    bool clearCustomPhoto = false,
     LauncherBackdrop? backdrop,
     int? carColorValue,
     int? glowColorValue,
@@ -106,6 +136,8 @@ class LauncherConfig {
     return LauncherConfig(
       character: character ?? this.character,
       carModelId: carModelId ?? this.carModelId,
+      customPhotoPath:
+          clearCustomPhoto ? null : (customPhotoPath ?? this.customPhotoPath),
       backdrop: backdrop ?? this.backdrop,
       carColorValue: carColorValue ?? this.carColorValue,
       glowColorValue: glowColorValue ?? this.glowColorValue,
@@ -117,6 +149,7 @@ class LauncherConfig {
   Map<String, dynamic> toJson() => <String, dynamic>{
         'character': character.name,
         'carModelId': carModelId,
+        'customPhotoPath': customPhotoPath,
         'backdrop': backdrop.name,
         'carColorValue': carColorValue,
         'glowColorValue': glowColorValue,
@@ -128,7 +161,6 @@ class LauncherConfig {
     final String charName = json['character'] as String? ?? '';
     final String bgName = json['backdrop'] as String? ?? '';
 
-    // Migrate legacy v1.5.0 vehicle enum names gracefully to car + Chery Q.
     final LauncherCharacter character = LauncherCharacter.values.firstWhere(
       (LauncherCharacter c) => c.name == charName,
       orElse: () => LauncherCharacter.car,
@@ -141,6 +173,7 @@ class LauncherConfig {
       character: character,
       carModelId:
           (json['carModelId'] as String?) ?? ThaiCarCatalog.defaultCarId,
+      customPhotoPath: json['customPhotoPath'] as String?,
       backdrop: backdrop,
       carColorValue: (json['carColorValue'] as num?)?.toInt() ?? 0xFFDDD4C1,
       glowColorValue: (json['glowColorValue'] as num?)?.toInt() ?? 0xFF34D399,

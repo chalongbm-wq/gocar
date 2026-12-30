@@ -29,6 +29,35 @@ enum CarBodyStyle {
   supercar,
 }
 
+extension CarBodyStyleX on CarBodyStyle {
+  /// Photorealistic 3D studio transparent PNG asset for this vehicle silhouette.
+  String get assetPath {
+    switch (this) {
+      case CarBodyStyle.cheryQ:
+        return 'assets/images/launcher/car_chery_q.png';
+      case CarBodyStyle.evHatchback:
+        return 'assets/images/launcher/car_hatchback.png';
+      case CarBodyStyle.sportSedan:
+        return 'assets/images/launcher/car_sedan.png';
+      case CarBodyStyle.compactSuv:
+        return 'assets/images/launcher/car_suv.png';
+      case CarBodyStyle.boxyOffroad:
+        return 'assets/images/launcher/car_boxy.png';
+      case CarBodyStyle.pickup4x4:
+        return 'assets/images/launcher/car_pickup.png';
+      case CarBodyStyle.luxuryMpv:
+        return 'assets/images/launcher/car_mpv.png';
+      case CarBodyStyle.supercar:
+        return 'assets/images/launcher/car_supercar.png';
+    }
+  }
+
+  /// Natural base paint color of the rendered 3D PNG (used to skip color tinting
+  /// when the natural authentic studio finish is selected).
+  int get naturalPaintColorValue =>
+      this == CarBodyStyle.cheryQ ? 0xFFDDD4C1 : 0xFFF1F3F5;
+}
+
 class ThaiCarModel {
   const ThaiCarModel({
     required this.id,
