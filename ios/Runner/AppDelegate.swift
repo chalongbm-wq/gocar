@@ -22,17 +22,16 @@ import UIKit
         )
     }()
 
-    private func configurePlaybackAudioSession() {
+    func configurePlaybackAudioSession() {
         do {
             let session = AVAudioSession.sharedInstance()
-            try session.setCategory(
-                .playback,
-                mode: .moviePlayback,
-                options: [.allowBluetooth, .allowBluetoothA2DP]
-            )
+            // .playback automatically routes to Bluetooth A2DP, AirPlay, and CarPlay.
+            // Passing .allowBluetooth with .playback throws OSStatus -50 on iOS and
+            // falls back to .soloAmbient (which stops audio on app switch).
+            try session.setCategory(.playback, mode: .default, options: [])
             try session.setActive(true)
         } catch {
-            // Non-fatal; WKWebView / audio_session will activate when playback starts.
+            NSLog("GoCar AVAudioSession configure failed: \(error.localizedDescription)")
         }
     }
 

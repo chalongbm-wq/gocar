@@ -425,6 +425,7 @@ class _ParkedMediaScreenState extends State<ParkedMediaScreen> {
 
       if (autoPlay) {
         await widget.audioHandler.pause();
+        await widget.audioHandler.ensurePlaybackAudioSession();
         await next.play();
       }
     } catch (e) {
@@ -450,6 +451,7 @@ class _ParkedMediaScreenState extends State<ParkedMediaScreen> {
       await controller.pause();
     } else {
       await widget.audioHandler.pause();
+      await widget.audioHandler.ensurePlaybackAudioSession();
       await controller.play();
     }
   }

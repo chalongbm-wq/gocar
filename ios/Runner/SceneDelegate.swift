@@ -15,6 +15,8 @@ class SceneDelegate: UIResponder, UIWindowSceneDelegate {
             return
         }
 
+        appDelegate.configurePlaybackAudioSession()
+
         let window = UIWindow(windowScene: windowScene)
         let flutterVC = FlutterViewController(
             engine: appDelegate.sharedFlutterEngine,
@@ -24,5 +26,17 @@ class SceneDelegate: UIResponder, UIWindowSceneDelegate {
         window.rootViewController = flutterVC
         self.window = window
         window.makeKeyAndVisible()
+    }
+
+    func sceneDidBecomeActive(_ scene: UIScene) {
+        (UIApplication.shared.delegate as? AppDelegate)?.configurePlaybackAudioSession()
+    }
+
+    func sceneWillResignActive(_ scene: UIScene) {
+        (UIApplication.shared.delegate as? AppDelegate)?.configurePlaybackAudioSession()
+    }
+
+    func sceneDidEnterBackground(_ scene: UIScene) {
+        (UIApplication.shared.delegate as? AppDelegate)?.configurePlaybackAudioSession()
     }
 }

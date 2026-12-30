@@ -56,6 +56,10 @@ class GoCarAudioHandler extends BaseAudioHandler
         ),
       );
 
+  /// Ensures the shared OS audio session is configured for background media playback
+  /// (iOS AVAudioSessionCategoryPlayback / Android USAGE_MEDIA) across Radio, Video, and Web.
+  Future<void> ensurePlaybackAudioSession() => _ensureAudioSessionReady();
+
   Future<void> _ensureAudioSessionReady() async {
     final AudioSession session = await AudioSession.instance;
     if (!_audioSessionConfigured) {
@@ -257,10 +261,6 @@ class GoCarAudioHandler extends BaseAudioHandler
   @override
   Future<void> pause() async {
     await _player.pause();
-    if (_audioSessionConfigured) {
-      final AudioSession session = await AudioSession.instance;
-      await session.setActive(false);
-    }
   }
 
   @override
