@@ -13,6 +13,7 @@ import 'package:gocar/services/user_media_store.dart';
 import 'package:gocar/services/weather_service.dart';
 import 'package:gocar/ui/car_browser_screen.dart';
 import 'package:gocar/ui/parked_media_screen.dart';
+import 'package:gocar/ui/widgets/animated_launcher_subject.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:webview_flutter/webview_flutter.dart';
 
@@ -435,6 +436,52 @@ void main() {
       expect(snap.rainChancePercent, 15);
       expect(snap.pm25, closeTo(20.4, 0.01));
       expect(snap.conditionLabel, 'มีเมฆบางส่วน');
+    });
+
+    test('animates front and back pet legs in opposite stride while keeping face crisp', () {
+      // Parked: legs stay still
+      final Offset parkedFront = RunningPetMeshPainter.computeVertexOffset(
+        u: 0.72,
+        v: 0.90,
+        speedKmh: 0.0,
+        motionPhase: 1.0,
+        ambientPhase: 0.25,
+      );
+      expect(parkedFront, Offset.zero);
+
+      // Driving at 50 km/h: front & hind legs swing in opposite horizontal directions
+      final Offset movingFront = RunningPetMeshPainter.computeVertexOffset(
+        u: 0.72,
+        v: 0.90,
+        speedKmh: 50.0,
+        motionPhase: 0.8,
+        ambientPhase: 0.25,
+      );
+      final Offset movingBack = RunningPetMeshPainter.computeVertexOffset(
+        u: 0.28,
+        v: 0.90,
+        speedKmh: 50.0,
+        motionPhase: 0.8,
+        ambientPhase: 0.25,
+      );
+      expect(movingFront.dx * movingBack.dx, lessThan(0));
+
+      // Face center remains completely undistorted
+      final Offset faceCenter = RunningPetMeshPainter.computeVertexOffset(
+        u: 0.65,
+        v: 0.38,
+        speedKmh: 50.0,
+        motionPhase: 0.8,
+        ambientPhase: 0.25,
+      );
+      expect(faceCenter, Offset.zero);
+
+      // Every CarBodyStyle has valid normalized wheel rigs
+      for (final CarBodyStyle style in CarBodyStyle.values) {
+        final CarWheelRig rig = CarWheelRig.forStyle(style);
+        expect(rig.rear.cx, inInclusiveRange(0.02, 0.40));
+        expect(rig.front.cx, inInclusiveRange(0.40, 0.92));
+      }
     });
   });
 }

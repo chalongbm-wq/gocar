@@ -12,6 +12,7 @@ import '../models/thai_car_catalog.dart';
 import '../services/driving_state_service.dart';
 import '../services/gocar_audio_handler.dart';
 import '../services/weather_service.dart';
+import 'widgets/animated_launcher_subject.dart';
 import 'widgets/launcher_stage_painter.dart';
 
 /// Customizable Photorealistic 3D Car Launcher Dashboard:
@@ -619,51 +620,12 @@ class _CarLauncherScreenState extends State<CarLauncherScreen>
       offsetY -= tapBounce * 20.0;
     }
 
-    Widget imageWidget;
-    if (cfg.character.isCustomPhoto &&
-        cfg.customPhotoPath != null &&
-        File(cfg.customPhotoPath!).existsSync()) {
-      imageWidget = ClipRRect(
-        borderRadius: BorderRadius.circular(22),
-        child: Container(
-          decoration: BoxDecoration(
-            border: Border.all(
-              color: cfg.glowColor.withValues(alpha: 0.7),
-              width: 2,
-            ),
-            borderRadius: BorderRadius.circular(22),
-          ),
-          child: Image.file(
-            File(cfg.customPhotoPath!),
-            fit: BoxFit.cover,
-          ),
-        ),
-      );
-    } else if (cfg.character.isAnimal && cfg.character.petAssetPath != null) {
-      imageWidget = Image.asset(
-        cfg.character.petAssetPath!,
-        fit: BoxFit.contain,
-        filterQuality: FilterQuality.high,
-      );
-    } else {
-      final CarBodyStyle style = cfg.carModel.bodyStyle;
-      final Widget rawCar = Image.asset(
-        style.assetPath,
-        fit: BoxFit.contain,
-        filterQuality: FilterQuality.high,
-      );
-      // Keep natural studio finish 100% pure; apply tasteful metallic hue shift
-      // only when the user explicitly selects an alternate paint color.
-      if (cfg.carColorValue == style.naturalPaintColorValue) {
-        imageWidget = rawCar;
-      } else {
-        final Color tint = Color.lerp(Colors.white, cfg.carColor, 0.56)!;
-        imageWidget = ColorFiltered(
-          colorFilter: ColorFilter.mode(tint, BlendMode.modulate),
-          child: rawCar,
-        );
-      }
-    }
+    final Widget animatedSubject = AnimatedLauncherSubject(
+      config: cfg,
+      speedKmh: speedKmh,
+      motionPhase: _motionPhase,
+      ambientPhase: _ambientController.value,
+    );
 
     // Align bottom of subject directly onto the 3D turntable surface (74% down stage)
     final double bottomInset = stageSize.height * 0.25;
@@ -681,7 +643,7 @@ class _CarLauncherScreenState extends State<CarLauncherScreen>
             child: SizedBox(
               width: maxSubjectW,
               height: maxSubjectH,
-              child: imageWidget,
+              child: animatedSubject,
             ),
           ),
         ),
