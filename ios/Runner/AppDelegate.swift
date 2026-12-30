@@ -22,12 +22,14 @@ import UIKit
         )
     }()
 
-    func configurePlaybackAudioSession() {
+    func ensurePlaybackAudioSessionIfNeeded() {
+        let session = AVAudioSession.sharedInstance()
+        // Never re-call setCategory when already in .playback: reconfiguring the
+        // audio session while WKWebView or AVPlayer is playing interrupts audio!
+        if session.category == .playback {
+            return
+        }
         do {
-            let session = AVAudioSession.sharedInstance()
-            // .playback automatically routes to Bluetooth A2DP, AirPlay, and CarPlay.
-            // Passing .allowBluetooth with .playback throws OSStatus -50 on iOS and
-            // falls back to .soloAmbient (which stops audio on app switch).
             try session.setCategory(.playback, mode: .default, options: [])
             try session.setActive(true)
         } catch {
@@ -39,15 +41,14 @@ import UIKit
         _ application: UIApplication,
         didFinishLaunchingWithOptions launchOptions: [UIApplication.LaunchOptionsKey: Any]?
     ) -> Bool {
-        configurePlaybackAudioSession()
+        ensurePlaybackAudioSessionIfNeeded()
+        application.beginReceivingRemoteControlEvents()
         _ = sharedFlutterEngine
         return super.application(application, didFinishLaunchingWithOptions: launchOptions)
     }
 
     override func applicationDidBecomeActive(_ application: UIApplication) {
-        // Restore playback audio session after returning from background/rotation
-        // so WKWebView YouTube audio never stays muted.
-        configurePlaybackAudioSession()
+        ensurePlaybackAudioSessionIfNeeded()
         super.applicationDidBecomeActive(application)
     }
 

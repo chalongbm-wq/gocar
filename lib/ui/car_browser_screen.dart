@@ -302,6 +302,7 @@ class _CarBrowserScreenState extends State<CarBrowserScreen>
 
   bool _isAppResumed = true;
   bool _checkingResumeHealth = false;
+  bool _mediaWasPlayingBeforeBackground = false;
 
   _BrowserTab get _activeTab => _tabs[_activeTabIndex];
 
@@ -331,11 +332,65 @@ class _CarBrowserScreenState extends State<CarBrowserScreen>
   void didChangeAppLifecycleState(AppLifecycleState state) {
     if (state == AppLifecycleState.resumed) {
       _isAppResumed = true;
+      _mediaWasPlayingBeforeBackground = false;
       _verifyAndRecoverActiveTabOnResume();
+    } else if (state == AppLifecycleState.inactive) {
+      _captureWebMediaPlayingState();
     } else if (state == AppLifecycleState.paused ||
-        state == AppLifecycleState.hidden ||
-        state == AppLifecycleState.detached) {
+        state == AppLifecycleState.hidden) {
       _isAppResumed = false;
+      _resumeWebMediaIfInterruptedOnBackground();
+    } else if (state == AppLifecycleState.detached) {
+      _isAppResumed = false;
+    }
+  }
+
+  Future<void> _captureWebMediaPlayingState() async {
+    final _BrowserTab tab = _activeTab;
+    if (tab.showingHome || tab.controller == null) {
+      _mediaWasPlayingBeforeBackground = false;
+      return;
+    }
+    try {
+      final Object result = await tab.controller!
+          .runJavaScriptReturningResult(
+            "Array.from(document.querySelectorAll('video, audio')).some(function(m){return !m.paused && !m.ended && m.readyState >= 2;}) ? '1' : '0'",
+          )
+          .timeout(const Duration(milliseconds: 500));
+      final String text = result.toString().replaceAll('"', '').trim();
+      if (text == '1' || text == 'true') {
+        _mediaWasPlayingBeforeBackground = true;
+      }
+    } catch (_) {}
+  }
+
+  Future<void> _resumeWebMediaIfInterruptedOnBackground() async {
+    final _BrowserTab tab = _activeTab;
+    if (!_mediaWasPlayingBeforeBackground ||
+        tab.showingHome ||
+        tab.controller == null) {
+      return;
+    }
+    const String resumeJs = '''
+      (function() {
+        var els = document.querySelectorAll('video, audio');
+        for (var i = 0; i < els.length; i++) {
+          var m = els[i];
+          if (m.paused && !m.ended && m.readyState >= 2) {
+            var p = m.play();
+            if (p && p.catch) { p.catch(function(){}); }
+          }
+        }
+      })();
+    ''';
+    for (final int delayMs in const <int>[120, 450]) {
+      await Future<void>.delayed(Duration(milliseconds: delayMs));
+      if (!mounted || _isAppResumed || !_mediaWasPlayingBeforeBackground) {
+        return;
+      }
+      try {
+        await tab.controller?.runJavaScript(resumeJs);
+      } catch (_) {}
     }
   }
 

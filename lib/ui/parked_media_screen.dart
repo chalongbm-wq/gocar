@@ -81,7 +81,8 @@ class ParkedMediaScreen extends StatefulWidget {
   State<ParkedMediaScreen> createState() => _ParkedMediaScreenState();
 }
 
-class _ParkedMediaScreenState extends State<ParkedMediaScreen> {
+class _ParkedMediaScreenState extends State<ParkedMediaScreen>
+    with WidgetsBindingObserver {
   static const int _pageSize = 60;
 
   PermissionState _permissionState = PermissionState.notDetermined;
@@ -104,6 +105,8 @@ class _ParkedMediaScreenState extends State<ParkedMediaScreen> {
   bool _initializingVideo = false;
   String? _videoError;
   int _loadRequestId = 0;
+  bool _isAppInBackground = false;
+  bool _wasPlayingBeforeBackground = false;
 
   bool get _hasPermission =>
       _permissionState == PermissionState.authorized ||
@@ -119,6 +122,7 @@ class _ParkedMediaScreenState extends State<ParkedMediaScreen> {
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addObserver(this);
     widget.drivingStateService.telemetry.addListener(_onDrivingStateChanged);
     if (widget.isActive) {
       _loadDeviceLibrary();
@@ -135,10 +139,45 @@ class _ParkedMediaScreenState extends State<ParkedMediaScreen> {
 
   @override
   void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
     widget.drivingStateService.telemetry.removeListener(_onDrivingStateChanged);
     _controller?.removeListener(_onControllerTick);
     _controller?.dispose();
     super.dispose();
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed) {
+      _isAppInBackground = false;
+      _wasPlayingBeforeBackground = false;
+    } else if (state == AppLifecycleState.inactive) {
+      if (_controller?.value.isPlaying == true) {
+        _wasPlayingBeforeBackground = true;
+      }
+    } else if (state == AppLifecycleState.paused ||
+        state == AppLifecycleState.hidden) {
+      _isAppInBackground = true;
+      _resumeLocalVideoAudioInBackground();
+    }
+  }
+
+  Future<void> _resumeLocalVideoAudioInBackground() async {
+    if (!_wasPlayingBeforeBackground) {
+      return;
+    }
+    for (final int delayMs in const <int>[150, 500]) {
+      await Future<void>.delayed(Duration(milliseconds: delayMs));
+      final VideoPlayerController? controller = _controller;
+      if (!mounted || !_isAppInBackground || !_wasPlayingBeforeBackground) {
+        return;
+      }
+      if (controller != null &&
+          controller.value.isInitialized &&
+          !controller.value.isPlaying) {
+        await controller.play();
+      }
+    }
   }
 
   void _onDrivingStateChanged() {

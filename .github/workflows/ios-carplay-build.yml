@@ -52,18 +52,18 @@ jobs:
           mkdir -p build/ios/ipa/Payload
           cp -r build/ios/iphoneos/Runner.app build/ios/ipa/Payload/
           cd build/ios/ipa
-          zip -r GoCar-v1.4.3-unsigned.ipa Payload
+          zip -r GoCar-v1.4.4-unsigned.ipa Payload
 
       - name: Upload iOS Simulator Runner.app artifact
         uses: actions/upload-artifact@v4
         with:
-          name: GoCar-v1.4.3-iOS-Simulator-App
+          name: GoCar-v1.4.4-iOS-Simulator-App
           path: build/ios/iphonesimulator/Runner.app
           retention-days: 14
 
       - name: Upload Unsigned iOS IPA artifact
         uses: actions/upload-artifact@v4
         with:
-          name: GoCar-v1.4.3-iOS-Unsigned-IPA
-          path: build/ios/ipa/GoCar-v1.4.3-unsigned.ipa
+          name: GoCar-v1.4.4-iOS-Unsigned-IPA
+          path: build/ios/ipa/GoCar-v1.4.4-unsigned.ipa
           retention-days: 14

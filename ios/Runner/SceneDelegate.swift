@@ -4,6 +4,7 @@ import UIKit
 /// Manages the main iPhone/iPad window scene attached to [AppDelegate.sharedFlutterEngine].
 class SceneDelegate: UIResponder, UIWindowSceneDelegate {
     var window: UIWindow?
+    private var backgroundResumeTaskId: UIBackgroundTaskIdentifier = .invalid
 
     func scene(
         _ scene: UIScene,
@@ -15,7 +16,7 @@ class SceneDelegate: UIResponder, UIWindowSceneDelegate {
             return
         }
 
-        appDelegate.configurePlaybackAudioSession()
+        appDelegate.ensurePlaybackAudioSessionIfNeeded()
 
         let window = UIWindow(windowScene: windowScene)
         let flutterVC = FlutterViewController(
@@ -29,14 +30,29 @@ class SceneDelegate: UIResponder, UIWindowSceneDelegate {
     }
 
     func sceneDidBecomeActive(_ scene: UIScene) {
-        (UIApplication.shared.delegate as? AppDelegate)?.configurePlaybackAudioSession()
-    }
-
-    func sceneWillResignActive(_ scene: UIScene) {
-        (UIApplication.shared.delegate as? AppDelegate)?.configurePlaybackAudioSession()
+        endBackgroundResumeTask()
+        (UIApplication.shared.delegate as? AppDelegate)?.ensurePlaybackAudioSessionIfNeeded()
     }
 
     func sceneDidEnterBackground(_ scene: UIScene) {
-        (UIApplication.shared.delegate as? AppDelegate)?.configurePlaybackAudioSession()
+        // Do NOT reconfigure AVAudioSession on resign/background (doing so interrupts
+        // active WKWebView/AVPlayer audio). Instead, request a short background task
+        // window so Flutter/WebKit can smoothly keep active media playing.
+        endBackgroundResumeTask()
+        backgroundResumeTaskId = UIApplication.shared.beginBackgroundTask(
+            withName: "GoCarBackgroundAudioTransition"
+        ) { [weak self] in
+            self?.endBackgroundResumeTask()
+        }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 3.0) { [weak self] in
+            self?.endBackgroundResumeTask()
+        }
+    }
+
+    private func endBackgroundResumeTask() {
+        if backgroundResumeTaskId != .invalid {
+            UIApplication.shared.endBackgroundTask(backgroundResumeTaskId)
+            backgroundResumeTaskId = .invalid
+        }
     }
 }
