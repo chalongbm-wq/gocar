@@ -1,6 +1,7 @@
 import 'package:audio_service/audio_service.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:gocar/models/ev_station.dart';
+import 'package:gocar/models/launcher_config.dart';
 import 'package:gocar/models/media_catalog.dart';
 import 'package:gocar/services/driving_state_service.dart';
 import 'package:gocar/services/ev_station_repository.dart';
@@ -8,6 +9,7 @@ import 'package:gocar/services/place_search_service.dart';
 import 'package:gocar/services/radio_repository.dart';
 import 'package:gocar/services/route_service.dart';
 import 'package:gocar/services/user_media_store.dart';
+import 'package:gocar/services/weather_service.dart';
 import 'package:gocar/ui/car_browser_screen.dart';
 import 'package:gocar/ui/parked_media_screen.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -364,6 +366,55 @@ void main() {
       expect(ParkedMediaScreen.resolutionLabel(1080, 1920), '1080p');
       expect(ParkedMediaScreen.resolutionLabel(1280, 720), '720p');
       expect(ParkedMediaScreen.resolutionLabel(0, 0), isNull);
+    });
+  });
+
+  group('GoCar 3D Launcher config & Weather parser', () {
+    test('persists Launcher character, paint color, glow and backdrop', () async {
+      SharedPreferences.setMockInitialValues(<String, Object>{});
+      final LauncherConfigStore store = LauncherConfigStore();
+      await store.load();
+
+      await store.update(
+        const LauncherConfig(
+          character: LauncherCharacter.shibaInu,
+          backdrop: LauncherBackdrop.auroraNight,
+          carColorValue: 0xFFDC2626,
+          glowColorValue: 0xFF38BDF8,
+          showWeather: true,
+          showTripStats: false,
+        ),
+      );
+
+      final LauncherConfigStore reloaded = LauncherConfigStore();
+      await reloaded.load();
+      expect(reloaded.config.value.character, LauncherCharacter.shibaInu);
+      expect(reloaded.config.value.character.isAnimal, isTrue);
+      expect(reloaded.config.value.backdrop, LauncherBackdrop.auroraNight);
+      expect(reloaded.config.value.carColorValue, 0xFFDC2626);
+      expect(reloaded.config.value.showTripStats, isFalse);
+      store.dispose();
+      reloaded.dispose();
+    });
+
+    test('parses Open-Meteo temperature, rain probability and PM2.5', () {
+      final WeatherSnapshot snap = OpenMeteoWeatherService.parsePayloads(
+        weatherJson: <String, dynamic>{
+          'current': <String, dynamic>{
+            'temperature_2m': 24.5,
+            'weather_code': 2,
+            'precipitation_probability': 15,
+          },
+        },
+        airJson: <String, dynamic>{
+          'current': <String, dynamic>{'pm2_5': 20.4},
+        },
+      );
+
+      expect(snap.temperatureC, closeTo(24.5, 0.01));
+      expect(snap.rainChancePercent, 15);
+      expect(snap.pm25, closeTo(20.4, 0.01));
+      expect(snap.conditionLabel, 'มีเมฆบางส่วน');
     });
   });
 }

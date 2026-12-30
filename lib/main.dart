@@ -4,6 +4,7 @@ import 'package:audio_service/audio_service.dart';
 import 'package:flutter/material.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import 'models/launcher_config.dart';
 import 'models/media_catalog.dart';
 import 'services/carplay_bridge.dart';
 import 'services/driving_state_service.dart';
@@ -19,6 +20,7 @@ late final PublicEvStationRepository _evRepository;
 late final DrivingStateService _drivingStateService;
 late final GoCarAudioHandler _audioHandler;
 late final CarPlayBridge _carPlayBridge;
+late final LauncherConfigStore _launcherConfigStore;
 late final ValueNotifier<ThemeMode> _themeModeNotifier;
 
 const String _themePrefsKey = 'gocar_theme_mode_v1';
@@ -46,6 +48,8 @@ Future<void> main() async {
   _evRepository = PublicEvStationRepository();
   _drivingStateService = DrivingStateService();
   await _drivingStateService.initialize(prefs);
+  _launcherConfigStore = LauncherConfigStore();
+  await _launcherConfigStore.load(prefs);
 
   _audioHandler = await AudioService.init<GoCarAudioHandler>(
     builder: () => GoCarAudioHandler(
@@ -81,6 +85,7 @@ Future<void> main() async {
       userStore: _userStore,
       evRepository: _evRepository,
       drivingStateService: _drivingStateService,
+      launcherConfigStore: _launcherConfigStore,
       themeModeNotifier: _themeModeNotifier,
     ),
   );
@@ -94,6 +99,7 @@ class GoCarApp extends StatelessWidget {
     required this.userStore,
     required this.evRepository,
     required this.drivingStateService,
+    required this.launcherConfigStore,
     required this.themeModeNotifier,
   });
 
@@ -102,6 +108,7 @@ class GoCarApp extends StatelessWidget {
   final UserMediaStore userStore;
   final EvStationDataSource evRepository;
   final DrivingStateService drivingStateService;
+  final LauncherConfigStore launcherConfigStore;
   final ValueNotifier<ThemeMode> themeModeNotifier;
 
   @override
@@ -166,6 +173,7 @@ class GoCarApp extends StatelessWidget {
             userStore: userStore,
             evRepository: evRepository,
             drivingStateService: drivingStateService,
+            launcherConfigStore: launcherConfigStore,
             themeModeNotifier: themeModeNotifier,
           ),
         );

@@ -87,6 +87,7 @@ class CarBrowserScreen extends StatefulWidget {
     super.key,
     required this.drivingStateService,
     required this.onSwitchToAudio,
+    this.externalUrlRequest,
     this.isActive = true,
     this.isFullscreen = false,
     this.onToggleFullscreen,
@@ -95,6 +96,7 @@ class CarBrowserScreen extends StatefulWidget {
 
   final DrivingStateService drivingStateService;
   final VoidCallback onSwitchToAudio;
+  final ValueNotifier<String?>? externalUrlRequest;
   final bool isActive;
   final bool isFullscreen;
   final VoidCallback? onToggleFullscreen;
@@ -322,20 +324,35 @@ class _CarBrowserScreenState extends State<CarBrowserScreen>
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
+    widget.externalUrlRequest?.addListener(_handleExternalUrlRequest);
     _loadRecentlyVisited();
   }
 
   @override
   void didUpdateWidget(covariant CarBrowserScreen oldWidget) {
     super.didUpdateWidget(oldWidget);
+    if (oldWidget.externalUrlRequest != widget.externalUrlRequest) {
+      oldWidget.externalUrlRequest?.removeListener(_handleExternalUrlRequest);
+      widget.externalUrlRequest?.addListener(_handleExternalUrlRequest);
+    }
     if (!oldWidget.isActive && widget.isActive) {
       _verifyAndRecoverActiveTabOnResume();
     }
   }
 
+  void _handleExternalUrlRequest() {
+    final String? requested = widget.externalUrlRequest?.value;
+    if (requested == null || requested.trim().isEmpty) {
+      return;
+    }
+    widget.externalUrlRequest?.value = null;
+    _navigateTo(requested);
+  }
+
   @override
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
+    widget.externalUrlRequest?.removeListener(_handleExternalUrlRequest);
     for (final _BrowserTab tab in _tabs) {
       tab.dispose();
     }

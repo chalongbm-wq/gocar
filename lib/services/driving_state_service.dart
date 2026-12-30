@@ -34,6 +34,12 @@ class DrivingTelemetry {
     required this.speedCutoffKmh,
     required this.role,
     required this.source,
+    this.headingDegrees = 0.0,
+    this.tripDistanceKm = 0.0,
+    this.tripAverageSpeedKmh = 0.0,
+    this.tripDurationMinutes = 0,
+    this.latitude,
+    this.longitude,
   });
 
   final DrivingSafetyState state;
@@ -41,6 +47,12 @@ class DrivingTelemetry {
   final double speedCutoffKmh;
   final UserCarRole role;
   final String source;
+  final double headingDegrees;
+  final double tripDistanceKm;
+  final double tripAverageSpeedKmh;
+  final int tripDurationMinutes;
+  final double? latitude;
+  final double? longitude;
 
   /// True when the vehicle is stopped / below the configured speed cutoff.
   bool get isParked => state == DrivingSafetyState.parked;
@@ -62,6 +74,12 @@ class DrivingTelemetry {
     double? speedCutoffKmh,
     UserCarRole? role,
     String? source,
+    double? headingDegrees,
+    double? tripDistanceKm,
+    double? tripAverageSpeedKmh,
+    int? tripDurationMinutes,
+    double? latitude,
+    double? longitude,
   }) {
     return DrivingTelemetry(
       state: state ?? this.state,
@@ -69,6 +87,12 @@ class DrivingTelemetry {
       speedCutoffKmh: speedCutoffKmh ?? this.speedCutoffKmh,
       role: role ?? this.role,
       source: source ?? this.source,
+      headingDegrees: headingDegrees ?? this.headingDegrees,
+      tripDistanceKm: tripDistanceKm ?? this.tripDistanceKm,
+      tripAverageSpeedKmh: tripAverageSpeedKmh ?? this.tripAverageSpeedKmh,
+      tripDurationMinutes: tripDurationMinutes ?? this.tripDurationMinutes,
+      latitude: latitude ?? this.latitude,
+      longitude: longitude ?? this.longitude,
     );
   }
 
@@ -79,12 +103,25 @@ class DrivingTelemetry {
         other.speedKmh == speedKmh &&
         other.speedCutoffKmh == speedCutoffKmh &&
         other.role == role &&
-        other.source == source;
+        other.source == source &&
+        other.headingDegrees == headingDegrees &&
+        other.tripDistanceKm == tripDistanceKm &&
+        other.tripAverageSpeedKmh == tripAverageSpeedKmh &&
+        other.tripDurationMinutes == tripDurationMinutes;
   }
 
   @override
-  int get hashCode =>
-      Object.hash(state, speedKmh, speedCutoffKmh, role, source);
+  int get hashCode => Object.hash(
+        state,
+        speedKmh,
+        speedCutoffKmh,
+        role,
+        source,
+        headingDegrees,
+        tripDistanceKm,
+        tripAverageSpeedKmh,
+        tripDurationMinutes,
+      );
 }
 
 /// Monitors vehicle speed, parked status, and Driver/Passenger mode via:
@@ -141,6 +178,23 @@ class DrivingStateService {
   bool? _lastNativeParked;
   double? _lastMeasuredSpeedKmh;
   bool _hasNativeHardwareSignal = false;
+  DateTime _tripStartedAt = DateTime.now();
+  Position? _lastTripPosition;
+  double _tripDistanceMeters = 0.0;
+
+  /// Resets the live Launcher trip odometer, duration, and average speed.
+  void resetTrip() {
+    _tripStartedAt = DateTime.now();
+    _tripDistanceMeters = 0.0;
+    _lastTripPosition = null;
+    _emitTelemetry(
+      telemetry.value.copyWith(
+        tripDistanceKm: 0.0,
+        tripAverageSpeedKmh: 0.0,
+        tripDurationMinutes: 0,
+      ),
+    );
+  }
 
   Future<void> initialize([SharedPreferences? preferences]) async {
     _prefs = preferences ?? await SharedPreferences.getInstance();
@@ -307,6 +361,29 @@ class DrivingStateService {
             position.speed >= 0 ? position.speed * 3.6 : -1.0;
         _lastMeasuredSpeedKmh = speedKmh >= 0 ? speedKmh : null;
 
+        if (_lastTripPosition != null) {
+          final double deltaMeters = Geolocator.distanceBetween(
+            _lastTripPosition!.latitude,
+            _lastTripPosition!.longitude,
+            position.latitude,
+            position.longitude,
+          );
+          if (deltaMeters > 1.5 && deltaMeters < 500) {
+            _tripDistanceMeters += deltaMeters;
+          }
+        }
+        _lastTripPosition = position;
+
+        final int elapsedSec =
+            DateTime.now().difference(_tripStartedAt).inSeconds;
+        final double tripKm = _tripDistanceMeters / 1000.0;
+        final double avgKmh = elapsedSec > 5 && tripKm > 0.01
+            ? (tripKm / (elapsedSec / 3600.0)).clamp(0.0, 220.0)
+            : 0.0;
+        final double heading = position.heading >= 0
+            ? position.heading % 360.0
+            : telemetry.value.headingDegrees;
+
         if (_debugSpeedKmh != null || _hasNativeHardwareSignal) {
           return;
         }
@@ -318,6 +395,12 @@ class DrivingStateService {
               speedCutoffKmh: telemetry.value.speedCutoffKmh,
             ),
             speedKmh: speedKmh < 0 ? 0.0 : speedKmh,
+            headingDegrees: heading,
+            tripDistanceKm: tripKm,
+            tripAverageSpeedKmh: avgKmh,
+            tripDurationMinutes: elapsedSec ~/ 60,
+            latitude: position.latitude,
+            longitude: position.longitude,
             source: 'gps',
           ),
         );

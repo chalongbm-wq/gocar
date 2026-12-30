@@ -3,6 +3,7 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 
 import '../models/ev_station.dart';
+import '../models/launcher_config.dart';
 import '../models/media_catalog.dart';
 import '../services/carplay_bridge.dart';
 import '../services/driving_state_service.dart';
@@ -10,6 +11,7 @@ import '../services/ev_station_repository.dart';
 import '../services/gocar_audio_handler.dart';
 import '../services/user_media_store.dart';
 import 'car_browser_screen.dart';
+import 'car_launcher_screen.dart';
 import 'ev_stations_screen.dart';
 import 'parked_media_screen.dart';
 
@@ -21,6 +23,7 @@ class HomeScreen extends StatefulWidget {
     required this.userStore,
     required this.evRepository,
     required this.drivingStateService,
+    required this.launcherConfigStore,
     required this.themeModeNotifier,
   });
 
@@ -29,6 +32,7 @@ class HomeScreen extends StatefulWidget {
   final UserMediaStore userStore;
   final EvStationDataSource evRepository;
   final DrivingStateService drivingStateService;
+  final LauncherConfigStore launcherConfigStore;
   final ValueNotifier<ThemeMode> themeModeNotifier;
 
   @override
@@ -40,19 +44,51 @@ class _HomeScreenState extends State<HomeScreen> {
   // seamlessly across Portrait <-> Landscape rotation and Fullscreen toggles!
   final GlobalKey _pagesStackKey = GlobalKey();
 
-  // Default to index 1 (Browser) so opening on iPhone shows the clean iOS Browser screen right away!
-  int _navIndex = 1;
+  // Default to index 0 (3D Car Launcher) so opening GoCar shows the customizable cockpit!
+  int _navIndex = 0;
   int _audioCategoryIndex = 0;
   bool _isFullscreen = false;
   bool _refreshingRadio = false;
   String _searchQuery = '';
   List<MediaItem>? _searchResults;
   final TextEditingController _searchController = TextEditingController();
+  final ValueNotifier<String?> _browserUrlRequest = ValueNotifier<String?>(null);
 
   @override
   void dispose() {
     _searchController.dispose();
+    _browserUrlRequest.dispose();
     super.dispose();
+  }
+
+  Future<void> _openRadioLibrarySheet(bool isLandscapeCar, bool isDark) async {
+    await showModalBottomSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      showDragHandle: true,
+      backgroundColor: isDark ? const Color(0xFF0E1627) : Colors.white,
+      builder: (BuildContext ctx) {
+        return FractionallySizedBox(
+          heightFactor: 0.86,
+          child: StatefulBuilder(
+            builder: (BuildContext context, StateSetter setSheetState) {
+              return Column(
+                children: <Widget>[
+                  Expanded(
+                    child: _buildAudioHub(isLandscapeCar, isDark),
+                  ),
+                  _MiniPlayerBar(
+                    audioHandler: widget.audioHandler,
+                    userStore: widget.userStore,
+                    isDark: isDark,
+                  ),
+                ],
+              );
+            },
+          ),
+        );
+      },
+    );
   }
 
   Future<void> _refreshRadio() async {
@@ -315,22 +351,47 @@ class _HomeScreenState extends State<HomeScreen> {
             constraints.maxWidth > constraints.maxHeight ||
                 constraints.maxWidth >= 600;
 
-        // 0: Radio/Home, 1: Browser, 2: Video, 3: EV Map
+        // 0: 3D Car Launcher (with 1-tap Radio sheet), 1: Browser, 2: Video, 3: EV Map
         final Widget pages = IndexedStack(
           key: _pagesStackKey,
           index: _navIndex,
           children: <Widget>[
-            _buildAudioHub(isLandscapeCar, isDark),
+            CarLauncherScreen(
+              configStore: widget.launcherConfigStore,
+              drivingStateService: widget.drivingStateService,
+              audioHandler: widget.audioHandler,
+              themeModeNotifier: widget.themeModeNotifier,
+              isActive: _navIndex == 0,
+              onOpenRadioSheet: () =>
+                  _openRadioLibrarySheet(isLandscapeCar, isDark),
+              onOpenBrowserUrl: (String url) {
+                setState(() {
+                  _isFullscreen = false;
+                  _navIndex = 1;
+                });
+                _browserUrlRequest.value = url;
+              },
+              onSwitchTab: (int tabIdx) {
+                setState(() {
+                  _isFullscreen = false;
+                  _navIndex = tabIdx;
+                });
+              },
+            ),
             CarBrowserScreen(
               drivingStateService: widget.drivingStateService,
+              externalUrlRequest: _browserUrlRequest,
               isActive: _navIndex == 1,
               isFullscreen: _isFullscreen,
               onToggleFullscreen: () =>
                   setState(() => _isFullscreen = !_isFullscreen),
-              onSwitchToAudio: () => setState(() {
-                _isFullscreen = false;
-                _navIndex = 0;
-              }),
+              onSwitchToAudio: () {
+                setState(() {
+                  _isFullscreen = false;
+                  _navIndex = 0;
+                });
+                _openRadioLibrarySheet(isLandscapeCar, isDark);
+              },
               onOpenControlSheet: _openDrivingControlSheet,
             ),
             ParkedMediaScreen(
@@ -358,8 +419,6 @@ class _HomeScreenState extends State<HomeScreen> {
           );
         }
 
-        final bool showMiniPlayer = _navIndex == 0;
-
         // Landscape Car Dashboard (Left Car Dock)
         if (isLandscapeCar) {
           return Scaffold(
@@ -376,19 +435,7 @@ class _HomeScreenState extends State<HomeScreen> {
                     }),
                     onTapSettings: _openDrivingControlSheet,
                   ),
-                  Expanded(
-                    child: Column(
-                      children: <Widget>[
-                        Expanded(child: pages),
-                        if (showMiniPlayer)
-                          _MiniPlayerBar(
-                            audioHandler: widget.audioHandler,
-                            userStore: widget.userStore,
-                            isDark: isDark,
-                          ),
-                      ],
-                    ),
-                  ),
+                  Expanded(child: pages),
                 ],
               ),
             ),
@@ -400,20 +447,7 @@ class _HomeScreenState extends State<HomeScreen> {
           body: SafeArea(
             child: Stack(
               children: <Widget>[
-                Column(
-                  children: <Widget>[
-                    Expanded(child: pages),
-                    if (showMiniPlayer)
-                      Padding(
-                        padding: const EdgeInsets.only(bottom: 78),
-                        child: _MiniPlayerBar(
-                          audioHandler: widget.audioHandler,
-                          userStore: widget.userStore,
-                          isDark: isDark,
-                        ),
-                      ),
-                  ],
-                ),
+                Positioned.fill(child: pages),
                 Positioned(
                   left: 16,
                   right: 16,
@@ -729,7 +763,7 @@ class _CarLeftDock extends StatelessWidget {
 
   static const List<({String label, IconData icon})> _items =
       <({String label, IconData icon})>[
-    (label: 'วิทยุ', icon: Icons.radio_rounded),
+    (label: 'หน้าหลัก', icon: Icons.dashboard_rounded),
     (label: 'เว็บ', icon: Icons.public_rounded),
     (label: 'วิดีโอ', icon: Icons.ondemand_video_rounded),
     (label: 'ชาร์จ EV', icon: Icons.ev_station_rounded),
