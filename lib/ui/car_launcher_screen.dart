@@ -2,7 +2,6 @@ import 'dart:async';
 import 'dart:io';
 import 'dart:math' as math;
 
-import 'package:audio_service/audio_service.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/scheduler.dart';
 import 'package:photo_manager/photo_manager.dart';
@@ -10,7 +9,7 @@ import 'package:photo_manager/photo_manager.dart';
 import '../models/launcher_config.dart';
 import '../models/thai_car_catalog.dart';
 import '../services/driving_state_service.dart';
-import '../services/gocar_audio_handler.dart';
+import '../services/unified_media_controller.dart';
 import '../services/weather_service.dart';
 import 'widgets/animated_launcher_subject.dart';
 import 'widgets/launcher_stage_painter.dart';
@@ -30,7 +29,7 @@ class CarLauncherScreen extends StatefulWidget {
     super.key,
     required this.configStore,
     required this.drivingStateService,
-    required this.audioHandler,
+    required this.unifiedMediaController,
     required this.themeModeNotifier,
     required this.onOpenRadioSheet,
     required this.onOpenBrowserUrl,
@@ -40,7 +39,7 @@ class CarLauncherScreen extends StatefulWidget {
 
   final LauncherConfigStore configStore;
   final DrivingStateService drivingStateService;
-  final GoCarAudioHandler audioHandler;
+  final UnifiedMediaController unifiedMediaController;
   final ValueNotifier<ThemeMode> themeModeNotifier;
   final VoidCallback onOpenRadioSheet;
   final ValueChanged<String> onOpenBrowserUrl;
@@ -899,13 +898,78 @@ class _CarLauncherScreenState extends State<CarLauncherScreen>
     final Color dockBorder = darkSurface
         ? cfg.glowColor.withValues(alpha: 0.30)
         : const Color(0xFFD5DDE8);
-    final double btnSize = isWide ? 42 : 38;
+    final double btnSize = isWide ? 42 : 36;
 
+    // Wide / Landscape Car Screen: Single sleek horizontal dock
+    if (isWide) {
+      return Container(
+        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 7),
+        decoration: BoxDecoration(
+          color: dockBg,
+          borderRadius: BorderRadius.circular(22),
+          border: Border.all(color: dockBorder, width: 1.2),
+          boxShadow: <BoxShadow>[
+            BoxShadow(
+              color: Colors.black.withValues(alpha: darkSurface ? 0.35 : 0.08),
+              blurRadius: 16,
+              offset: const Offset(0, 5),
+            ),
+          ],
+        ),
+        child: Row(
+          children: <Widget>[
+            _DockAppButton(
+              icon: Icons.play_arrow_rounded,
+              bgColor: const Color(0xFFFF0000),
+              tooltip: 'YouTube',
+              size: btnSize,
+              onTap: () => widget.onOpenBrowserUrl('https://m.youtube.com'),
+            ),
+            const SizedBox(width: 6),
+            _DockAppButton(
+              icon: Icons.send_rounded,
+              bgColor: const Color(0xFF229ED9),
+              tooltip: 'Telegram',
+              size: btnSize,
+              onTap: () => widget.onOpenBrowserUrl('https://web.telegram.org'),
+            ),
+            const SizedBox(width: 6),
+            _DockAppButton(
+              icon: Icons.ondemand_video_rounded,
+              bgColor: const Color(0xFF6366F1),
+              tooltip: 'วิดีโอในเครื่อง',
+              size: btnSize,
+              onTap: () => widget.onSwitchTab(2),
+            ),
+            const SizedBox(width: 10),
+            Expanded(
+              child: _buildDockMediaPill(cfg, darkSurface, isWide: true),
+            ),
+            const SizedBox(width: 10),
+            _DockAppButton(
+              icon: Icons.radio_rounded,
+              bgColor: const Color(0xFF16A34A),
+              tooltip: 'คลังสถานีวิทยุ GoCar',
+              size: btnSize,
+              onTap: widget.onOpenRadioSheet,
+            ),
+            const SizedBox(width: 6),
+            _DockAppButton(
+              icon: Icons.ev_station_rounded,
+              bgColor: const Color(0xFF0284C7),
+              tooltip: 'แผนที่จุดชาร์จ EV',
+              size: btnSize,
+              onTap: () => widget.onSwitchTab(3),
+            ),
+          ],
+        ),
+      );
+    }
+
+    // Portrait Phone: Clean 2-tier Glass Dock so the center Media Player ALWAYS
+    // shows full song/video title + Previous (|<), Play/Pause, Next (>|) buttons!
     return Container(
-      padding: EdgeInsets.symmetric(
-        horizontal: isWide ? 12 : 8,
-        vertical: 7,
-      ),
+      padding: const EdgeInsets.fromLTRB(10, 8, 10, 8),
       decoration: BoxDecoration(
         color: dockBg,
         borderRadius: BorderRadius.circular(22),
@@ -918,52 +982,50 @@ class _CarLauncherScreenState extends State<CarLauncherScreen>
           ),
         ],
       ),
-      child: Row(
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
         children: <Widget>[
-          _DockAppButton(
-            icon: Icons.play_arrow_rounded,
-            bgColor: const Color(0xFFFF0000),
-            tooltip: 'YouTube',
-            size: btnSize,
-            onTap: () => widget.onOpenBrowserUrl('https://m.youtube.com'),
-          ),
-          const SizedBox(width: 6),
-          _DockAppButton(
-            icon: Icons.send_rounded,
-            bgColor: const Color(0xFF229ED9),
-            tooltip: 'Telegram',
-            size: btnSize,
-            onTap: () => widget.onOpenBrowserUrl('https://web.telegram.org'),
-          ),
-          if (isWide) ...<Widget>[
-            const SizedBox(width: 6),
-            _DockAppButton(
-              icon: Icons.ondemand_video_rounded,
-              bgColor: const Color(0xFF6366F1),
-              tooltip: 'วิดีโอในเครื่อง',
-              size: btnSize,
-              onTap: () => widget.onSwitchTab(2),
-            ),
-          ],
-          const SizedBox(width: 8),
-          Expanded(
-            child: _buildDockMediaPill(cfg, darkSurface, isWide: isWide),
-          ),
-          const SizedBox(width: 8),
-          _DockAppButton(
-            icon: Icons.radio_rounded,
-            bgColor: const Color(0xFF16A34A),
-            tooltip: 'คลังสถานีวิทยุ GoCar',
-            size: btnSize,
-            onTap: widget.onOpenRadioSheet,
-          ),
-          const SizedBox(width: 6),
-          _DockAppButton(
-            icon: Icons.ev_station_rounded,
-            bgColor: const Color(0xFF0284C7),
-            tooltip: 'แผนที่จุดชาร์จ EV',
-            size: btnSize,
-            onTap: () => widget.onSwitchTab(3),
+          _buildDockMediaPill(cfg, darkSurface, isWide: false),
+          const SizedBox(height: 8),
+          Row(
+            mainAxisAlignment: MainAxisAlignment.spaceEvenly,
+            children: <Widget>[
+              _DockAppButton(
+                icon: Icons.play_arrow_rounded,
+                bgColor: const Color(0xFFFF0000),
+                tooltip: 'YouTube',
+                size: btnSize,
+                onTap: () => widget.onOpenBrowserUrl('https://m.youtube.com'),
+              ),
+              _DockAppButton(
+                icon: Icons.send_rounded,
+                bgColor: const Color(0xFF229ED9),
+                tooltip: 'Telegram',
+                size: btnSize,
+                onTap: () => widget.onOpenBrowserUrl('https://web.telegram.org'),
+              ),
+              _DockAppButton(
+                icon: Icons.radio_rounded,
+                bgColor: const Color(0xFF16A34A),
+                tooltip: 'คลังสถานีวิทยุ GoCar',
+                size: btnSize,
+                onTap: widget.onOpenRadioSheet,
+              ),
+              _DockAppButton(
+                icon: Icons.ondemand_video_rounded,
+                bgColor: const Color(0xFF6366F1),
+                tooltip: 'วิดีโอในเครื่อง',
+                size: btnSize,
+                onTap: () => widget.onSwitchTab(2),
+              ),
+              _DockAppButton(
+                icon: Icons.ev_station_rounded,
+                bgColor: const Color(0xFF0284C7),
+                tooltip: 'แผนที่จุดชาร์จ EV',
+                size: btnSize,
+                onTap: () => widget.onSwitchTab(3),
+              ),
+            ],
           ),
         ],
       ),
@@ -983,101 +1045,147 @@ class _CarLauncherScreenState extends State<CarLauncherScreen>
     final Color subColor =
         darkSurface ? Colors.white60 : const Color(0xFF64748B);
 
-    return StreamBuilder<MediaItem?>(
-      stream: widget.audioHandler.mediaItem,
-      builder: (_, AsyncSnapshot<MediaItem?> itemSnap) {
-        final MediaItem? item = itemSnap.data;
-        return StreamBuilder<PlaybackState>(
-          stream: widget.audioHandler.playbackState,
-          builder: (_, AsyncSnapshot<PlaybackState> stateSnap) {
-            final bool playing = stateSnap.data?.playing ?? false;
-            return InkWell(
+    return ValueListenableBuilder<UnifiedMediaState>(
+      valueListenable: widget.unifiedMediaController.state,
+      builder: (_, UnifiedMediaState media, __) {
+        final IconData sourceIcon;
+        final Color sourceColor;
+        switch (media.source) {
+          case ActiveMediaSource.browser:
+            sourceIcon = Icons.public_rounded;
+            sourceColor = const Color(0xFFFF0000);
+          case ActiveMediaSource.localVideo:
+            sourceIcon = Icons.ondemand_video_rounded;
+            sourceColor = const Color(0xFF6366F1);
+          case ActiveMediaSource.radio:
+            sourceIcon = Icons.radio_rounded;
+            sourceColor = const Color(0xFF16A34A);
+        }
+
+        void openActiveSource() {
+          switch (media.source) {
+            case ActiveMediaSource.browser:
+              widget.onSwitchTab(1);
+            case ActiveMediaSource.localVideo:
+              widget.onSwitchTab(2);
+            case ActiveMediaSource.radio:
+              widget.onOpenRadioSheet();
+          }
+        }
+
+        return InkWell(
+          borderRadius: BorderRadius.circular(16),
+          onTap: openActiveSource,
+          child: Container(
+            height: 46,
+            padding: const EdgeInsets.symmetric(horizontal: 10),
+            decoration: BoxDecoration(
+              color: pillBg,
               borderRadius: BorderRadius.circular(16),
-              onTap: widget.onOpenRadioSheet,
-              child: Container(
-                height: isWide ? 44 : 40,
-                padding: EdgeInsets.symmetric(horizontal: isWide ? 10 : 8),
-                decoration: BoxDecoration(
-                  color: pillBg,
-                  borderRadius: BorderRadius.circular(16),
+            ),
+            child: Row(
+              children: <Widget>[
+                Container(
+                  width: 28,
+                  height: 28,
+                  decoration: BoxDecoration(
+                    color: sourceColor.withValues(alpha: 0.18),
+                    borderRadius: BorderRadius.circular(8),
+                  ),
+                  child: Icon(sourceIcon, size: 16, color: sourceColor),
                 ),
-                child: Row(
-                  children: <Widget>[
-                    Expanded(
-                      child: Column(
-                        mainAxisAlignment: MainAxisAlignment.center,
-                        crossAxisAlignment: CrossAxisAlignment.start,
+                const SizedBox(width: 8),
+                Expanded(
+                  child: Column(
+                    mainAxisAlignment: MainAxisAlignment.center,
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: <Widget>[
+                      Text(
+                        media.title,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(
+                          fontSize: 12,
+                          fontWeight: FontWeight.w700,
+                          color: titleColor,
+                        ),
+                      ),
+                      Row(
                         children: <Widget>[
-                          Text(
-                            item?.title ?? 'GoCar Radio',
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                            style: TextStyle(
-                              fontSize: isWide ? 12 : 11,
-                              fontWeight: FontWeight.w700,
-                              color: titleColor,
+                          Container(
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 4,
+                              vertical: 0.5,
+                            ),
+                            decoration: BoxDecoration(
+                              color: sourceColor.withValues(alpha: 0.16),
+                              borderRadius: BorderRadius.circular(4),
+                            ),
+                            child: Text(
+                              media.source.badgeLabel,
+                              style: TextStyle(
+                                fontSize: 9,
+                                fontWeight: FontWeight.w800,
+                                color: sourceColor,
+                              ),
                             ),
                           ),
-                          if (isWide)
-                            Text(
-                              item?.artist ?? 'แตะเพื่อเลือกสถานี',
+                          const SizedBox(width: 5),
+                          Expanded(
+                            child: Text(
+                              media.subtitle,
                               maxLines: 1,
                               overflow: TextOverflow.ellipsis,
                               style: TextStyle(fontSize: 10, color: subColor),
                             ),
+                          ),
                         ],
                       ),
-                    ),
-                    if (isWide)
-                      IconButton(
-                        padding: EdgeInsets.zero,
-                        constraints:
-                            const BoxConstraints(minWidth: 28, minHeight: 28),
-                        icon: Icon(
-                          Icons.skip_previous_rounded,
-                          size: 20,
-                          color: titleColor,
-                        ),
-                        onPressed: widget.audioHandler.skipToPrevious,
-                      ),
-                    IconButton(
-                      padding: EdgeInsets.zero,
-                      constraints:
-                          const BoxConstraints(minWidth: 32, minHeight: 32),
-                      icon: Icon(
-                        playing
-                            ? Icons.pause_circle_filled_rounded
-                            : Icons.play_circle_filled_rounded,
-                        size: 28,
-                        color: darkSurface
-                            ? cfg.glowColor
-                            : const Color(0xFF0F172A),
-                      ),
-                      onPressed: () {
-                        if (playing) {
-                          widget.audioHandler.pause();
-                        } else {
-                          widget.audioHandler.play();
-                        }
-                      },
-                    ),
-                    if (isWide)
-                      IconButton(
-                        padding: EdgeInsets.zero,
-                        constraints:
-                            const BoxConstraints(minWidth: 28, minHeight: 28),
-                        icon: Icon(
-                          Icons.skip_next_rounded,
-                          size: 20,
-                          color: titleColor,
-                        ),
-                        onPressed: widget.audioHandler.skipToNext,
-                      ),
-                  ],
+                    ],
+                  ),
                 ),
-              ),
-            );
-          },
+                IconButton(
+                  padding: EdgeInsets.zero,
+                  constraints:
+                      const BoxConstraints(minWidth: 30, minHeight: 30),
+                  tooltip: 'กลับ / ก่อนหน้า',
+                  icon: Icon(
+                    Icons.skip_previous_rounded,
+                    size: 22,
+                    color: titleColor,
+                  ),
+                  onPressed: widget.unifiedMediaController.skipPrevious,
+                ),
+                IconButton(
+                  padding: EdgeInsets.zero,
+                  constraints:
+                      const BoxConstraints(minWidth: 36, minHeight: 36),
+                  tooltip: media.isPlaying ? 'พัก' : 'เล่น',
+                  icon: Icon(
+                    media.isPlaying
+                        ? Icons.pause_circle_filled_rounded
+                        : Icons.play_circle_filled_rounded,
+                    size: 32,
+                    color:
+                        darkSurface ? cfg.glowColor : const Color(0xFF0F172A),
+                  ),
+                  onPressed: widget.unifiedMediaController.togglePlayPause,
+                ),
+                IconButton(
+                  padding: EdgeInsets.zero,
+                  constraints:
+                      const BoxConstraints(minWidth: 30, minHeight: 30),
+                  tooltip: 'ถัดไป',
+                  icon: Icon(
+                    Icons.skip_next_rounded,
+                    size: 22,
+                    color: titleColor,
+                  ),
+                  onPressed: widget.unifiedMediaController.skipNext,
+                ),
+              ],
+            ),
+          ),
         );
       },
     );

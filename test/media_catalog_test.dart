@@ -9,6 +9,7 @@ import 'package:gocar/services/ev_station_repository.dart';
 import 'package:gocar/services/place_search_service.dart';
 import 'package:gocar/services/radio_repository.dart';
 import 'package:gocar/services/route_service.dart';
+import 'package:gocar/services/unified_media_controller.dart';
 import 'package:gocar/services/user_media_store.dart';
 import 'package:gocar/services/weather_service.dart';
 import 'package:gocar/ui/car_browser_screen.dart';
@@ -482,6 +483,56 @@ void main() {
         expect(rig.rear.cx, inInclusiveRange(0.02, 0.40));
         expect(rig.front.cx, inInclusiveRange(0.40, 0.92));
       }
+    });
+
+    test('UnifiedMediaController dispatches play/prev/next to active Browser or Video source', () async {
+      final UnifiedMediaController ctrl = UnifiedMediaController();
+      final List<String> log = <String>[];
+
+      ctrl.registerBrowserActions(
+        MediaSourceActions(
+          togglePlayPause: () async => log.add('browser_toggle'),
+          skipNext: () async => log.add('browser_next'),
+          skipPrevious: () async => log.add('browser_prev'),
+        ),
+      );
+      ctrl.registerLocalVideoActions(
+        MediaSourceActions(
+          togglePlayPause: () async => log.add('video_toggle'),
+          skipNext: () async => log.add('video_next'),
+          skipPrevious: () async => log.add('video_prev'),
+        ),
+      );
+
+      ctrl.reportBrowserMediaState(
+        title: 'Oriental R&B',
+        subtitle: 'youtube.com',
+        isPlaying: true,
+      );
+      expect(ctrl.state.value.source, ActiveMediaSource.browser);
+      await ctrl.togglePlayPause();
+      await ctrl.skipNext();
+      await ctrl.skipPrevious();
+
+      ctrl.reportLocalVideoState(
+        title: 'Trip_Clip',
+        subtitle: 'วิดีโอในเครื่อง',
+        isPlaying: true,
+      );
+      expect(ctrl.state.value.source, ActiveMediaSource.localVideo);
+      await ctrl.togglePlayPause();
+      await ctrl.skipNext();
+      await ctrl.skipPrevious();
+
+      expect(log, <String>[
+        'browser_toggle',
+        'browser_next',
+        'browser_prev',
+        'video_toggle',
+        'video_next',
+        'video_prev',
+      ]);
+      ctrl.dispose();
     });
   });
 }

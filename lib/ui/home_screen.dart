@@ -9,6 +9,7 @@ import '../services/carplay_bridge.dart';
 import '../services/driving_state_service.dart';
 import '../services/ev_station_repository.dart';
 import '../services/gocar_audio_handler.dart';
+import '../services/unified_media_controller.dart';
 import '../services/user_media_store.dart';
 import 'car_browser_screen.dart';
 import 'car_launcher_screen.dart';
@@ -19,6 +20,7 @@ class HomeScreen extends StatefulWidget {
   const HomeScreen({
     super.key,
     required this.audioHandler,
+    required this.unifiedMediaController,
     required this.carPlayBridge,
     required this.userStore,
     required this.evRepository,
@@ -28,6 +30,7 @@ class HomeScreen extends StatefulWidget {
   });
 
   final GoCarAudioHandler audioHandler;
+  final UnifiedMediaController unifiedMediaController;
   final CarPlayBridge carPlayBridge;
   final UserMediaStore userStore;
   final EvStationDataSource evRepository;
@@ -359,7 +362,7 @@ class _HomeScreenState extends State<HomeScreen> {
             CarLauncherScreen(
               configStore: widget.launcherConfigStore,
               drivingStateService: widget.drivingStateService,
-              audioHandler: widget.audioHandler,
+              unifiedMediaController: widget.unifiedMediaController,
               themeModeNotifier: widget.themeModeNotifier,
               isActive: _navIndex == 0,
               onOpenRadioSheet: () =>
@@ -380,6 +383,7 @@ class _HomeScreenState extends State<HomeScreen> {
             ),
             CarBrowserScreen(
               drivingStateService: widget.drivingStateService,
+              unifiedMediaController: widget.unifiedMediaController,
               externalUrlRequest: _browserUrlRequest,
               isActive: _navIndex == 1,
               isFullscreen: _isFullscreen,
@@ -397,6 +401,7 @@ class _HomeScreenState extends State<HomeScreen> {
             ParkedMediaScreen(
               drivingStateService: widget.drivingStateService,
               audioHandler: widget.audioHandler,
+              unifiedMediaController: widget.unifiedMediaController,
               isActive: _navIndex == 2,
               isFullscreen: _isFullscreen,
               onToggleFullscreen: () =>

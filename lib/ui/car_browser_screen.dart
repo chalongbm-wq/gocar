@@ -8,6 +8,7 @@ import 'package:webview_flutter/webview_flutter.dart';
 import 'package:webview_flutter_wkwebview/webview_flutter_wkwebview.dart';
 
 import '../services/driving_state_service.dart';
+import '../services/unified_media_controller.dart';
 
 class _PopularSite {
   const _PopularSite({
@@ -87,6 +88,7 @@ class CarBrowserScreen extends StatefulWidget {
     super.key,
     required this.drivingStateService,
     required this.onSwitchToAudio,
+    this.unifiedMediaController,
     this.externalUrlRequest,
     this.isActive = true,
     this.isFullscreen = false,
@@ -96,6 +98,7 @@ class CarBrowserScreen extends StatefulWidget {
 
   final DrivingStateService drivingStateService;
   final VoidCallback onSwitchToAudio;
+  final UnifiedMediaController? unifiedMediaController;
   final ValueNotifier<String?>? externalUrlRequest;
   final bool isActive;
   final bool isFullscreen;
@@ -325,6 +328,13 @@ class _CarBrowserScreenState extends State<CarBrowserScreen>
     super.initState();
     WidgetsBinding.instance.addObserver(this);
     widget.externalUrlRequest?.addListener(_handleExternalUrlRequest);
+    widget.unifiedMediaController?.registerBrowserActions(
+      MediaSourceActions(
+        togglePlayPause: _remoteToggleWebMedia,
+        skipNext: _remoteSkipNextWebMedia,
+        skipPrevious: _remoteSkipPrevWebMedia,
+      ),
+    );
     _loadRecentlyVisited();
   }
 
@@ -337,7 +347,177 @@ class _CarBrowserScreenState extends State<CarBrowserScreen>
     }
     if (!oldWidget.isActive && widget.isActive) {
       _verifyAndRecoverActiveTabOnResume();
+    } else if (oldWidget.isActive && !widget.isActive) {
+      // User switched from Browser to Home/Video -> immediately sync active web
+      // song/video metadata so Home Launcher center controls reflect it right away!
+      _syncBrowserMediaToUnifiedController(forceActivateIfHasMedia: true);
     }
+  }
+
+  Future<void> _syncBrowserMediaToUnifiedController({
+    bool forceActivateIfHasMedia = false,
+  }) async {
+    final UnifiedMediaController? unified = widget.unifiedMediaController;
+    final _BrowserTab tab = _activeTab;
+    if (unified == null || tab.showingHome || tab.controller == null) {
+      return;
+    }
+    try {
+      final Object raw = await tab.controller!
+          .runJavaScriptReturningResult('''
+        (function() {
+          var els = Array.from(document.querySelectorAll('video, audio'));
+          var active = els.find(function(m) { return !m.paused && !m.ended && m.readyState >= 1; })
+            || els.find(function(m) { return m.readyState >= 1 || m.duration > 0; })
+            || els[0];
+          var hasMedia = !!active;
+          var playing = !!(active && !active.paused && !active.ended);
+          var ms = (navigator.mediaSession && navigator.mediaSession.metadata) || null;
+          var title = (ms && ms.title) ? ms.title : (document.title || '');
+          var artist = (ms && ms.artist) ? ms.artist : (location.hostname || '').replace(/^www\\.|^m\\./, '');
+          return JSON.stringify({ hasMedia: hasMedia, playing: playing, title: title, artist: artist });
+        })()
+      ''').timeout(const Duration(seconds: 2));
+
+      String jsonStr = raw.toString().trim();
+      if (jsonStr.startsWith('"') && jsonStr.endsWith('"')) {
+        jsonStr = jsonDecode(jsonStr) as String;
+      }
+      final Map<String, dynamic> info =
+          jsonDecode(jsonStr) as Map<String, dynamic>;
+      final bool hasMedia = info['hasMedia'] == true;
+      final bool playing = info['playing'] == true;
+      String title = (info['title'] as String? ?? '').trim();
+      title = title.replaceAll(RegExp(r'\s*-\s*YouTube$'), '').trim();
+      if (title.isEmpty) {
+        title = tab.title;
+      }
+      final String artist = (info['artist'] as String? ?? '').trim();
+      if (playing || (hasMedia && forceActivateIfHasMedia)) {
+        unified.reportBrowserMediaState(
+          title: title,
+          subtitle: artist.isNotEmpty ? artist : 'Browser',
+          isPlaying: playing,
+          activate: playing || forceActivateIfHasMedia,
+        );
+      }
+    } catch (_) {}
+  }
+
+  Future<void> _remoteToggleWebMedia() async {
+    final _BrowserTab tab = _activeTab;
+    if (tab.showingHome || tab.controller == null) return;
+    try {
+      final Object raw = await tab.controller!.runJavaScriptReturningResult('''
+        (function() {
+          var els = Array.from(document.querySelectorAll('video, audio'));
+          var m = els.find(function(x) { return !x.paused && !x.ended; })
+            || els.find(function(x) { return x.readyState >= 1 || x.duration > 0; })
+            || els[0];
+          if (!m) {
+            var btn = document.querySelector('.ytp-play-button, button[aria-label*="Play"], button[aria-label*="Pause"], [data-testid="control-button-playpause"]');
+            if (btn) { btn.click(); return 'toggled'; }
+            return 'none';
+          }
+          if (m.paused || m.ended) {
+            var p = m.play();
+            if (p && p.catch) p.catch(function(){});
+            return 'playing';
+          } else {
+            m.pause();
+            return 'paused';
+          }
+        })()
+      ''').timeout(const Duration(seconds: 2));
+      final String res = raw.toString().replaceAll('"', '').trim();
+      if (res == 'playing' || res == 'paused') {
+        widget.unifiedMediaController?.reportBrowserMediaState(
+          title: widget.unifiedMediaController!.state.value.title,
+          subtitle: widget.unifiedMediaController!.state.value.subtitle,
+          isPlaying: res == 'playing',
+          activate: true,
+        );
+      }
+      await Future<void>.delayed(const Duration(milliseconds: 300));
+      await _syncBrowserMediaToUnifiedController(forceActivateIfHasMedia: true);
+    } catch (_) {}
+  }
+
+  Future<void> _remoteSkipNextWebMedia() async {
+    final _BrowserTab tab = _activeTab;
+    if (tab.showingHome || tab.controller == null) return;
+    try {
+      await tab.controller!.runJavaScript('''
+        (function() {
+          var selectors = [
+            'a.ytp-next-button',
+            'button.ytp-next-button',
+            'button[aria-label="Next video"]',
+            'button[aria-label="Next"]',
+            'button[aria-label*="Next"]',
+            'button[aria-label*="ถัดไป"]',
+            'ytmusic-player-bar .next-button',
+            '[data-testid="control-button-skip-forward"]',
+            '.icon-button[aria-label*="Next"]'
+          ];
+          for (var i = 0; i < selectors.length; i++) {
+            var el = document.querySelector(selectors[i]);
+            if (el && !el.disabled) {
+              el.click();
+              return;
+            }
+          }
+          var v = document.querySelector('video, audio');
+          if (v && isFinite(v.duration) && v.duration > 0) {
+            v.currentTime = Math.min(v.duration - 0.5, v.currentTime + 15);
+          } else {
+            history.forward();
+          }
+        })();
+      ''');
+      await Future<void>.delayed(const Duration(milliseconds: 900));
+      await _syncBrowserMediaToUnifiedController(forceActivateIfHasMedia: true);
+    } catch (_) {}
+  }
+
+  Future<void> _remoteSkipPrevWebMedia() async {
+    final _BrowserTab tab = _activeTab;
+    if (tab.showingHome || tab.controller == null) return;
+    try {
+      await tab.controller!.runJavaScript('''
+        (function() {
+          var v = document.querySelector('video, audio');
+          if (v && v.currentTime > 4.0) {
+            v.currentTime = 0;
+            return;
+          }
+          var selectors = [
+            'a.ytp-prev-button',
+            'button.ytp-prev-button',
+            'button[aria-label="Previous video"]',
+            'button[aria-label="Previous"]',
+            'button[aria-label*="Previous"]',
+            'button[aria-label*="ก่อนหน้า"]',
+            'ytmusic-player-bar .previous-button',
+            '[data-testid="control-button-skip-back"]'
+          ];
+          for (var i = 0; i < selectors.length; i++) {
+            var el = document.querySelector(selectors[i]);
+            if (el && !el.disabled) {
+              el.click();
+              return;
+            }
+          }
+          if (v) {
+            v.currentTime = Math.max(0, v.currentTime - 15);
+          } else {
+            history.back();
+          }
+        })();
+      ''');
+      await Future<void>.delayed(const Duration(milliseconds: 900));
+      await _syncBrowserMediaToUnifiedController(forceActivateIfHasMedia: true);
+    } catch (_) {}
   }
 
   void _handleExternalUrlRequest() {
@@ -624,6 +804,11 @@ class _CarBrowserScreenState extends State<CarBrowserScreen>
                 _urlController.text = tab.url;
               }
             });
+            Future<void>.delayed(const Duration(milliseconds: 500), () {
+              if (mounted && identical(tab, _activeTab)) {
+                _syncBrowserMediaToUnifiedController();
+              }
+            });
           },
           onUrlChange: (UrlChange change) async {
             final String? nextUrl = change.url;
@@ -645,6 +830,11 @@ class _CarBrowserScreenState extends State<CarBrowserScreen>
               }
               tab.canGoBack = back;
               tab.canGoForward = fwd;
+            });
+            Future<void>.delayed(const Duration(milliseconds: 500), () {
+              if (mounted && identical(tab, _activeTab)) {
+                _syncBrowserMediaToUnifiedController();
+              }
             });
           },
           onPageFinished: (String url) async {
@@ -670,6 +860,11 @@ class _CarBrowserScreenState extends State<CarBrowserScreen>
                   CarBrowserScreen.isGoogleAuthUrl(tab.url);
               if (identical(tab, _activeTab) && tab.url.isNotEmpty) {
                 _urlController.text = tab.url;
+              }
+            });
+            Future<void>.delayed(const Duration(milliseconds: 500), () {
+              if (mounted && identical(tab, _activeTab)) {
+                _syncBrowserMediaToUnifiedController();
               }
             });
           },

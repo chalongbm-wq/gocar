@@ -11,6 +11,7 @@ import 'services/driving_state_service.dart';
 import 'services/ev_station_repository.dart';
 import 'services/gocar_audio_handler.dart';
 import 'services/radio_repository.dart';
+import 'services/unified_media_controller.dart';
 import 'services/user_media_store.dart';
 import 'ui/home_screen.dart';
 
@@ -19,6 +20,7 @@ late final RadioBrowserRepository _radioRepository;
 late final PublicEvStationRepository _evRepository;
 late final DrivingStateService _drivingStateService;
 late final GoCarAudioHandler _audioHandler;
+late final UnifiedMediaController _unifiedMediaController;
 late final CarPlayBridge _carPlayBridge;
 late final LauncherConfigStore _launcherConfigStore;
 late final ValueNotifier<ThemeMode> _themeModeNotifier;
@@ -66,6 +68,7 @@ Future<void> main() async {
     ),
   );
 
+  _unifiedMediaController = UnifiedMediaController(audioHandler: _audioHandler);
   _carPlayBridge = CarPlayBridge(_audioHandler)..initialize();
 
   _userStore.onChanged = () {
@@ -81,6 +84,7 @@ Future<void> main() async {
   runApp(
     GoCarApp(
       audioHandler: _audioHandler,
+      unifiedMediaController: _unifiedMediaController,
       carPlayBridge: _carPlayBridge,
       userStore: _userStore,
       evRepository: _evRepository,
@@ -95,6 +99,7 @@ class GoCarApp extends StatelessWidget {
   const GoCarApp({
     super.key,
     required this.audioHandler,
+    required this.unifiedMediaController,
     required this.carPlayBridge,
     required this.userStore,
     required this.evRepository,
@@ -104,6 +109,7 @@ class GoCarApp extends StatelessWidget {
   });
 
   final GoCarAudioHandler audioHandler;
+  final UnifiedMediaController unifiedMediaController;
   final CarPlayBridge carPlayBridge;
   final UserMediaStore userStore;
   final EvStationDataSource evRepository;
@@ -169,6 +175,7 @@ class GoCarApp extends StatelessWidget {
           ),
           home: HomeScreen(
             audioHandler: audioHandler,
+            unifiedMediaController: unifiedMediaController,
             carPlayBridge: carPlayBridge,
             userStore: userStore,
             evRepository: evRepository,

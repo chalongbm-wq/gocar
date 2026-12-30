@@ -7,6 +7,7 @@ import 'package:video_player/video_player.dart';
 
 import '../services/driving_state_service.dart';
 import '../services/gocar_audio_handler.dart';
+import '../services/unified_media_controller.dart';
 
 /// Local Device Video Library + Viondo-style Driver / Passenger Video Player.
 ///
@@ -19,6 +20,7 @@ class ParkedMediaScreen extends StatefulWidget {
     super.key,
     required this.drivingStateService,
     required this.audioHandler,
+    this.unifiedMediaController,
     this.isActive = true,
     this.isFullscreen = false,
     this.onToggleFullscreen,
@@ -27,6 +29,7 @@ class ParkedMediaScreen extends StatefulWidget {
 
   final DrivingStateService drivingStateService;
   final GoCarAudioHandler audioHandler;
+  final UnifiedMediaController? unifiedMediaController;
   final bool isActive;
   final bool isFullscreen;
   final VoidCallback? onToggleFullscreen;
@@ -107,6 +110,7 @@ class _ParkedMediaScreenState extends State<ParkedMediaScreen>
   int _loadRequestId = 0;
   bool _isAppInBackground = false;
   bool _wasPlayingBeforeBackground = false;
+  bool? _lastReportedPlaying;
 
   bool get _hasPermission =>
       _permissionState == PermissionState.authorized ||
@@ -123,6 +127,13 @@ class _ParkedMediaScreenState extends State<ParkedMediaScreen>
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
+    widget.unifiedMediaController?.registerLocalVideoActions(
+      MediaSourceActions(
+        togglePlayPause: _togglePlayback,
+        skipNext: () => _skipBy(1),
+        skipPrevious: () => _skipBy(-1),
+      ),
+    );
     if (widget.isActive) {
       _loadDeviceLibrary();
     }
@@ -139,8 +150,30 @@ class _ParkedMediaScreenState extends State<ParkedMediaScreen>
   @override
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
+    _controller?.removeListener(_onPlayingStateEdge);
     _controller?.dispose();
     super.dispose();
+  }
+
+  /// Edge-triggered listener that ONLY notifies [UnifiedMediaController] when
+  /// `isPlaying` flips (ZERO `setState`, ZERO 10Hz rebuild overhead).
+  void _onPlayingStateEdge() {
+    final VideoPlayerController? ctrl = _controller;
+    if (ctrl == null || !ctrl.value.isInitialized) return;
+    final bool playing = ctrl.value.isPlaying;
+    if (playing != _lastReportedPlaying) {
+      _lastReportedPlaying = playing;
+      final AssetEntity? asset = _currentVideo;
+      final String title = asset != null
+          ? ParkedMediaScreen.cleanVideoTitle(asset.title, _selectedIndex)
+          : 'วิดีโอในเครื่อง';
+      widget.unifiedMediaController?.reportLocalVideoState(
+        title: title,
+        subtitle: 'วิดีโอในเครื่อง',
+        isPlaying: playing,
+        activate: playing,
+      );
+    }
   }
 
   @override
@@ -396,7 +429,9 @@ class _ParkedMediaScreenState extends State<ParkedMediaScreen>
 
   Future<void> _disposePlayer() async {
     final VideoPlayerController? previous = _controller;
+    previous?.removeListener(_onPlayingStateEdge);
     _controller = null;
+    _lastReportedPlaying = null;
     await previous?.dispose();
   }
 
@@ -459,17 +494,35 @@ class _ParkedMediaScreenState extends State<ParkedMediaScreen>
         return;
       }
 
-      // Do NOT attach a screen-wide setState listener here! Localized
-      // ValueListenableBuilder widgets below observe playback state at 0 full-tree rebuilds.
+      // Edge-triggered listener only notifies UnifiedMediaController on play/pause flip
+      // (NO setState here, so 0 full-tree rebuilds while video plays!).
+      next.addListener(_onPlayingStateEdge);
       setState(() {
         _controller = next;
         _initializingVideo = false;
       });
 
+      final String cleanTitle =
+          ParkedMediaScreen.cleanVideoTitle(asset.title, index);
       if (autoPlay) {
         await widget.audioHandler.pause();
         await widget.audioHandler.ensurePlaybackAudioSession();
         await next.play();
+        _lastReportedPlaying = true;
+        widget.unifiedMediaController?.reportLocalVideoState(
+          title: cleanTitle,
+          subtitle: 'วิดีโอในเครื่อง',
+          isPlaying: true,
+          activate: true,
+        );
+      } else {
+        _lastReportedPlaying = false;
+        widget.unifiedMediaController?.reportLocalVideoState(
+          title: cleanTitle,
+          subtitle: 'วิดีโอในเครื่อง',
+          isPlaying: false,
+          activate: false,
+        );
       }
     } catch (e) {
       if (!mounted || requestId != _loadRequestId) {
