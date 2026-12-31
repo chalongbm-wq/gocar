@@ -1,6 +1,7 @@
 import 'package:audio_service/audio_service.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
+import 'package:url_launcher/url_launcher.dart';
 
 import '../models/ev_station.dart';
 import '../models/launcher_config.dart';
@@ -303,6 +304,29 @@ class _HomeScreenState extends State<HomeScreen> {
                       ],
                     ),
                   ],
+                  const SizedBox(height: 16),
+                  const Divider(height: 1),
+                  ListTile(
+                    contentPadding: EdgeInsets.zero,
+                    leading: const Icon(Icons.privacy_tip_outlined, size: 20),
+                    title: const Text(
+                      'นโยบายความเป็นส่วนตัว (Privacy Policy)',
+                      style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600),
+                    ),
+                    subtitle: const Text(
+                      'GoCar v1.6.3 • ไม่เก็บข้อมูลส่วนบุคคล',
+                      style: TextStyle(fontSize: 11),
+                    ),
+                    trailing: const Icon(Icons.open_in_new_rounded, size: 17),
+                    onTap: () {
+                      launchUrl(
+                        Uri.parse(
+                          'https://chalongbm-wq.github.io/gocar/privacy-policy.html',
+                        ),
+                        mode: LaunchMode.externalApplication,
+                      );
+                    },
+                  ),
                 ],
               ),
             );

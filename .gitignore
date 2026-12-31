@@ -32,8 +32,11 @@ migrate_working_dir/
 /android/.gradle/
 /android/build/
 /android/local.properties
+/android/key.properties
 /android/gradlew
 /android/gradlew.bat
+*.jks
+*.keystore
 
 # iOS
 /ios/Flutter/.last_build_id

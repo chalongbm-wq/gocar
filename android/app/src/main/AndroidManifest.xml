@@ -14,12 +14,9 @@
         android:name="android.permission.READ_EXTERNAL_STORAGE"
         android:maxSdkVersion="32" />
 
-    <!-- Location for nearby EV Charging POIs & GPS speed parked-only safety gate -->
+    <!-- Location for nearby EV Charging map & GPS speedometer -->
     <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION" />
     <uses-permission android:name="android.permission.ACCESS_FINE_LOCATION" />
-
-    <!-- Official Android for Cars App Library permission for PlaceListMapTemplate -->
-    <uses-permission android:name="androidx.car.app.MAP_TEMPLATES" />
 
     <application
         android:label="GoCar"
@@ -27,15 +24,10 @@
         android:icon="@mipmap/ic_launcher"
         android:usesCleartextTraffic="false">
 
-        <!-- Declares Android Auto Media + Template support -->
+        <!-- Declares Android Auto Media app support -->
         <meta-data
             android:name="com.google.android.gms.car.application"
             android:resource="@xml/automotive_app_desc" />
-
-        <!-- Minimum Car App Library API level for PlaceListMapTemplate -->
-        <meta-data
-            android:name="androidx.car.app.minCarApiLevel"
-            android:value="1" />
 
         <!-- MainActivity extends AudioServiceActivity so Flutter & MediaBrowserService share 1 engine -->
         <activity
@@ -58,7 +50,7 @@
             </intent-filter>
         </activity>
 
-        <!-- 1. Android Auto Audio / Media Service (Live Radio, Favorites, Recents, Podcasts) -->
+        <!-- Android Auto Audio / Media Service (Live Radio, Favorites, Recents, Podcasts) -->
         <service
             android:name="com.ryanheise.audioservice.AudioService"
             android:foregroundServiceType="mediaPlayback"
@@ -66,18 +58,6 @@
             tools:ignore="Instantiatable">
             <intent-filter>
                 <action android:name="android.media.browse.MediaBrowserService" />
-            </intent-filter>
-        </service>
-
-        <!-- 2. Android Auto POI / EV Charging CarAppService (PlaceListMapTemplate) -->
-        <!-- Note: Before submitting to Google Play, ensure your declared Car App category matches your Play Console release type. -->
-        <service
-            android:name=".car.GoCarEvCarAppService"
-            android:exported="true"
-            android:label="GoCar EV Stations">
-            <intent-filter>
-                <action android:name="androidx.car.app.CarAppService" />
-                <category android:name="androidx.car.app.category.POI" />
             </intent-filter>
         </service>
 

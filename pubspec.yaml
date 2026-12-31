@@ -3,7 +3,7 @@ description: >-
   Flutter Car App supporting Apple CarPlay & Android Auto with Live Radio API,
   Favorites/Recent history, EV Charging POI locator, and Parked-Only safety video mode.
 publish_to: 'none'
-version: 1.6.2+16
+version: 1.6.3+17
 
 environment:
   sdk: '>=3.4.0 <4.0.0'

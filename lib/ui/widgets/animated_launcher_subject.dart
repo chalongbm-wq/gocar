@@ -37,8 +37,8 @@ class CarWheelRig {
     switch (style) {
       case CarBodyStyle.cheryQ:
         return const CarWheelRig(
-          rear: WheelEllipse(cx: 0.168, cy: 0.785, rx: 0.062, ry: 0.162),
-          front: WheelEllipse(cx: 0.838, cy: 0.785, rx: 0.062, ry: 0.162),
+          rear: WheelEllipse(cx: 0.172, cy: 0.764, rx: 0.068, ry: 0.155),
+          front: WheelEllipse(cx: 0.819, cy: 0.764, rx: 0.068, ry: 0.155),
         );
       case CarBodyStyle.sportSedan:
         return const CarWheelRig(
